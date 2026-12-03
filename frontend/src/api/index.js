@@ -42,3 +42,15 @@ export function sendChatMessage(payload) {
     .post('/chat/send', payload, { timeout: 180000 })
     .then((res) => res.data.data)
 }
+
+export function generatePlan(payload) {
+  return http
+    .post('/plan/generate', payload, { timeout: 240000 })
+    .then((res) => res.data.data)
+}
+
+export function getCurrentPlan(projectId) {
+  return http
+    .get('/plan/current', { params: { project_id: projectId } })
+    .then((res) => res.data.data)
+}

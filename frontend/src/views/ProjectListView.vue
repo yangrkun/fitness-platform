@@ -120,6 +120,10 @@ function enterProject(project) {
   router.push({ name: 'chat', params: { projectId: project.id } })
 }
 
+function enterPlan(project) {
+  router.push({ name: 'plan', params: { projectId: project.id } })
+}
+
 function logout() {
   auth.logout()
   router.replace('/login')
@@ -219,12 +223,17 @@ function logout() {
 
           <div class="card-footer">
             <span class="card-note">独立对话记忆</span>
-            <span class="card-cta">
-              进入项目
-              <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
-                <path d="M2.5 7h8M7.5 3.5 11 7l-3.5 3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
-              </svg>
-            </span>
+            <div class="card-footer-actions">
+              <button class="plan-link" type="button" @click.stop="enterPlan(project)">
+                训练计划
+              </button>
+              <span class="card-cta">
+                进入项目
+                <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
+                  <path d="M2.5 7h8M7.5 3.5 11 7l-3.5 3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </span>
+            </div>
           </div>
         </article>
 
@@ -423,12 +432,39 @@ function logout() {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 8px 12px;
   margin-top: auto;
   padding-top: 16px;
   border-top: 1px dashed var(--line);
   color: var(--muted);
   font-size: 11.5px;
+}
+
+.card-footer-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.plan-link {
+  padding: 5px 10px;
+  border: 1px solid rgba(23, 105, 74, 0.16);
+  border-radius: 999px;
+  background: var(--brand-soft);
+  color: var(--brand-deep);
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+  transition:
+    background-color 0.18s ease,
+    border-color 0.18s ease;
+}
+
+.plan-link:hover {
+  border-color: rgba(23, 105, 74, 0.3);
+  background: #dcefe2;
 }
 
 .card-cta {
