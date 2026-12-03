@@ -1,14 +1,16 @@
 <script setup>
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import DOMPurify from 'dompurify'
 import { marked } from 'marked'
 
-import { getChatHistory, getProject, sendChatMessage } from '../api'
+import { getChatHistory, getProject } from '../api'
 import { useToast } from '../composables/useToast'
 import { useAuthStore } from '../stores/auth'
 
 marked.use({ breaks: true, gfm: true })
+
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '')
 
 const route = useRoute()
 const router = useRouter()
@@ -17,6 +19,7 @@ const auth = useAuthStore()
 
 const project = ref(null)
 const messages = ref([])
+const pending = ref(null)
 const loadingHistory = ref(true)
 const historyError = ref('')
 const sending = ref(false)
@@ -24,6 +27,11 @@ const input = ref('')
 const sidebarOpen = ref(false)
 const scrollEl = ref(null)
 const inputEl = ref(null)
+
+let activeController = null
+let activeRequestId = 0
+let deltaBuffer = ''
+let flushHandle = null
 
 const projectId = computed(() => Number(route.params.projectId))
 const userInitial = computed(() => (auth.username || '我').slice(0, 1).toUpperCase())
@@ -64,12 +72,16 @@ function formatNum(value) {
   return Number.isInteger(number) ? String(number) : number.toFixed(1)
 }
 
-async function scrollToBottom() {
-  await nextTick()
+function scrollNow() {
   const element = scrollEl.value
   if (element) {
     element.scrollTop = element.scrollHeight
   }
+}
+
+async function scrollToBottom() {
+  await nextTick()
+  scrollNow()
 }
 
 async function loadAll() {
@@ -100,6 +112,13 @@ async function loadAll() {
 
 onMounted(loadAll)
 
+onBeforeUnmount(() => {
+  activeRequestId += 1
+  activeController?.abort()
+  activeController = null
+  clearDeltaBuffer()
+})
+
 function resizeInput() {
   const element = inputEl.value
   if (!element) return
@@ -109,46 +128,256 @@ function resizeInput() {
 
 watch(input, () => nextTick(resizeInput))
 
+function clearDeltaBuffer() {
+  deltaBuffer = ''
+  if (flushHandle !== null) {
+    window.clearTimeout(flushHandle)
+    flushHandle = null
+  }
+}
+
+function queueDelta(text, requestId) {
+  if (requestId !== activeRequestId || !pending.value) return
+  deltaBuffer += text
+  if (flushHandle !== null) return
+
+  // 用短定时器合帧，既保证逐块渲染，也避免每个 token 都触发 Markdown 重排。
+  flushHandle = window.setTimeout(() => {
+    flushHandle = null
+    if (!pending.value || requestId !== activeRequestId) {
+      deltaBuffer = ''
+      return
+    }
+    if (deltaBuffer) {
+      pending.value.assistantContent += deltaBuffer
+      deltaBuffer = ''
+    }
+    scrollNow()
+  }, 40)
+}
+
+function cleanupPending(restoreInput) {
+  const current = pending.value
+  pending.value = null
+  clearDeltaBuffer()
+  sending.value = false
+  if (restoreInput && current) {
+    input.value = current.userContent
+    nextTick(resizeInput)
+  }
+}
+
+function handleUnauthorized() {
+  activeRequestId += 1
+  activeController?.abort()
+  activeController = null
+  cleanupPending(false)
+  localStorage.removeItem('fitness_token')
+  localStorage.removeItem('fitness_username')
+  window.location.href = '/login'
+}
+
+function applyDone(content, requestId) {
+  if (requestId !== activeRequestId) return
+  const current = pending.value
+  if (!current) return
+
+  clearDeltaBuffer()
+  const now = new Date().toISOString()
+  const stamp = Date.now()
+  messages.value.push(
+    {
+      id: `local-user-${stamp}`,
+      role: 'user',
+      content: current.userContent,
+      create_time: now
+    },
+    {
+      id: `local-ai-${stamp}`,
+      role: 'assistant',
+      content,
+      create_time: now
+    }
+  )
+  pending.value = null
+  sending.value = false
+  scrollToBottom()
+}
+
+function processFrame(frame, requestId) {
+  if (requestId !== activeRequestId) return true
+
+  for (const rawLine of frame.split('\n')) {
+    if (!rawLine.startsWith('data:')) continue
+    const payload = rawLine.slice(5).trimStart()
+    if (!payload) continue
+
+    let event
+    try {
+      event = JSON.parse(payload)
+    } catch {
+      throw new Error('流式响应解析失败，本条未保存')
+    }
+
+    if (!event || typeof event !== 'object') {
+      throw new Error('流式响应格式异常，本条未保存')
+    }
+    if (requestId !== activeRequestId) return true
+
+    if (event.type === 'delta') {
+      if (typeof event.content === 'string' && event.content) {
+        queueDelta(event.content, requestId)
+      }
+    } else if (event.type === 'done') {
+      if (typeof event.ai_content !== 'string' || !event.ai_content) {
+        throw new Error('流式响应缺少完整内容，本条未保存')
+      }
+      applyDone(event.ai_content, requestId)
+      return true
+    } else if (event.type === 'error') {
+      throw new Error(event.msg || '生成失败，请稍后重试')
+    }
+  }
+
+  return false
+}
+
+async function consumeStream(response, requestId) {
+  if (!response.body) {
+    throw new Error('浏览器不支持流式响应')
+  }
+
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder('utf-8', { stream: true })
+  let buffer = ''
+  let finished = false
+
+  try {
+    while (!finished) {
+      const { value, done } = await reader.read()
+      if (done) break
+      if (requestId !== activeRequestId) return
+
+      // 按协议用空行切帧；CRLF 兼容不能影响 JSON 内的转义换行。
+      buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n')
+
+      let boundary
+      while ((boundary = buffer.indexOf('\n\n')) !== -1) {
+        const frame = buffer.slice(0, boundary)
+        buffer = buffer.slice(boundary + 2)
+        if (processFrame(frame, requestId)) {
+          finished = true
+          break
+        }
+      }
+    }
+
+    if (requestId !== activeRequestId) return
+
+    if (!finished) {
+      buffer += decoder.decode()
+      if (buffer.trim() && processFrame(buffer, requestId)) {
+        finished = true
+      }
+    }
+
+    if (requestId !== activeRequestId) return
+    if (!finished) {
+      throw new Error('连接中断，本条未保存')
+    }
+  } finally {
+    try {
+      await reader.cancel()
+    } catch {
+      // 客户端主动 abort 时取消 reader 可能再次抛错，忽略即可。
+    }
+  }
+}
+
 async function send(contentOverride) {
   const content = String(contentOverride ?? input.value).trim()
   if (!content || sending.value || !project.value) return
 
+  const token = localStorage.getItem('fitness_token')
+  if (!token) {
+    window.location.href = '/login'
+    return
+  }
+
+  const requestId = ++activeRequestId
   sending.value = true
   input.value = ''
   await nextTick()
   resizeInput()
 
-  const tempId = `temp-${Date.now()}`
-  messages.value.push({
-    id: tempId,
-    role: 'user',
-    content,
-    create_time: new Date().toISOString()
-  })
-  scrollToBottom()
+  pending.value = {
+    userContent: content,
+    assistantContent: ''
+  }
+  await nextTick()
+  scrollNow()
+
+  const controller = new AbortController()
+  activeController = controller
 
   try {
-    const data = await sendChatMessage({
-      project_id: project.value.id,
-      user_message: content
+    const response = await fetch(`${API_BASE}/chat/send`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify({
+        project_id: project.value.id,
+        user_message: content,
+        stream: true
+      }),
+      signal: controller.signal
     })
-    messages.value.push({
-      id: `ai-${Date.now()}`,
-      role: 'assistant',
-      content: data.ai_content,
-      create_time: new Date().toISOString()
-    })
-    scrollToBottom()
+
+    if (response.status === 401) {
+      handleUnauthorized()
+      return
+    }
+
+    const contentType = (response.headers.get('content-type') || '').toLowerCase()
+    if (!response.ok || !contentType.includes('text/event-stream')) {
+      let payload = null
+      try {
+        payload = await response.json()
+      } catch {
+        // 非 JSON 错误体时使用 HTTP 状态兜底。
+      }
+      if (payload?.code === 401) {
+        handleUnauthorized()
+        return
+      }
+      throw new Error(payload?.msg || `请求失败（HTTP ${response.status}）`)
+    }
+
+    await consumeStream(response, requestId)
   } catch (error) {
-    messages.value = messages.value.filter((message) => message.id !== tempId)
-    input.value = content
-    await nextTick()
-    resizeInput()
-    toast.error(error.message)
+    if (requestId !== activeRequestId) return
+    if (error.name === 'AbortError') return
+    cleanupPending(true)
+    toast.error(error.message || '请求失败，请稍后重试')
   } finally {
-    sending.value = false
-    nextTick(() => inputEl.value?.focus())
+    if (requestId === activeRequestId) {
+      activeController = null
+      sending.value = false
+      nextTick(() => inputEl.value?.focus())
+    }
   }
+}
+
+function stopGeneration() {
+  if (!sending.value) return
+
+  activeRequestId += 1
+  activeController?.abort()
+  activeController = null
+  cleanupPending(true)
+  toast.success('已停止，本条不会保存')
 }
 
 function onKeydown(event) {
@@ -323,12 +552,31 @@ function goBack() {
                 </div>
               </div>
 
-              <div v-if="sending" class="message assistant">
-                <div class="msg-avatar">AI</div>
-                <div class="bubble typing" aria-label="AI 正在思考">
-                  <span /><span /><span />
+              <template v-if="pending">
+                <div class="message user pending">
+                  <div class="msg-avatar">{{ userInitial }}</div>
+                  <div class="bubble">
+                    <div class="msg-meta">我 · 正在发送</div>
+                    <div class="plain">{{ pending.userContent }}</div>
+                  </div>
                 </div>
-              </div>
+
+                <div class="message assistant pending">
+                  <div class="msg-avatar">AI</div>
+                  <div class="bubble" :class="{ 'thinking-bubble': !pending.assistantContent }">
+                    <div class="msg-meta">AI 教练 · 正在生成</div>
+                    <div
+                      v-if="pending.assistantContent"
+                      class="markdown"
+                      v-html="renderMarkdown(pending.assistantContent)"
+                    />
+                    <div v-else class="thinking" aria-label="AI 正在思考">
+                      <span>正在思考…</span>
+                      <i /><i /><i />
+                    </div>
+                  </div>
+                </div>
+              </template>
             </template>
           </div>
         </div>
@@ -357,6 +605,10 @@ function goBack() {
               :disabled="!project"
               @keydown="onKeydown"
             />
+            <button v-if="sending" class="stop-btn" type="button" @click="stopGeneration">
+              <span class="stop-square" />
+              停止
+            </button>
             <button class="send-btn" type="submit" :disabled="!canSend" aria-label="发送消息">
               <svg width="18" height="18" viewBox="0 0 20 20" fill="none">
                 <path d="M10 15.5v-11M5.2 9.2 10 4.4l4.8 4.8" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />
@@ -825,6 +1077,39 @@ function goBack() {
   animation-delay: 0.3s;
 }
 
+.thinking {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 0;
+  color: var(--muted);
+  font-size: 13.5px;
+}
+
+.thinking span {
+  white-space: nowrap;
+}
+
+.thinking i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--muted);
+  animation: typing-bounce 1.2s infinite ease-in-out;
+}
+
+.thinking i:nth-of-type(2) {
+  animation-delay: 0.15s;
+}
+
+.thinking i:nth-of-type(3) {
+  animation-delay: 0.3s;
+}
+
+.thinking-bubble {
+  min-width: 170px;
+}
+
 @keyframes typing-bounce {
   0%,
   60%,
@@ -932,6 +1217,41 @@ function goBack() {
 
 .composer textarea:disabled {
   cursor: not-allowed;
+}
+
+.stop-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 44px;
+  flex-shrink: 0;
+  padding: 0 14px;
+  border: 1px solid #efcfca;
+  border-radius: 999px;
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 13px;
+  font-weight: 700;
+  transition:
+    background-color 0.18s ease,
+    border-color 0.18s ease;
+}
+
+.stop-btn:hover {
+  background: #f6ddd8;
+  border-color: #e3b7b0;
+}
+
+.stop-btn:focus-visible {
+  outline: 3px solid rgba(196, 71, 58, 0.24);
+  outline-offset: 2px;
+}
+
+.stop-square {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  background: currentColor;
 }
 
 .send-btn {
@@ -1081,6 +1401,11 @@ function goBack() {
   .quick-actions button {
     padding: 7px 11px;
     font-size: 11px;
+  }
+
+  .stop-btn {
+    padding: 0 11px;
+    font-size: 12px;
   }
 
   .composer-hint {

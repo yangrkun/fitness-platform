@@ -270,7 +270,7 @@ docker compose restart backend   # 让运行中的服务重新加载集合句柄
 | PUT | `/api/fitness-project/{project_id}` | 是 | 修改项目（重新生成 prompt） |
 | DELETE | `/api/fitness-project/{project_id}` | 是 | 删除项目 + 级联删除对话 |
 | GET | `/api/chat/history?project_id=xxx` | 是 | 对话历史 |
-| POST | `/api/chat/send` | 是 | RAG + LLM 发送消息 |
+| POST | `/api/chat/send` | 是 | RAG + LLM 发送消息（可选 `stream` 流式） |
 | GET | `/api/health` | 否 | 健康检查 |
 
 完整交互式文档：启动后访问 `/docs`（Swagger UI）。
@@ -287,6 +287,31 @@ docker compose restart backend   # 让运行中的服务重新加载集合句柄
 6. 返回 `{ai_content}`
 
 不同 `project_id` 的上下文完全隔离。
+
+### 流式输出（`stream` 可选）
+
+`POST /api/chat/send` 的请求体增加可选字段 `stream`，默认 `false`：
+
+```json
+{ "project_id": 1, "user_message": "帮我制定训练计划", "stream": true }
+```
+
+- `stream` 缺省或为 `false`：保持原有响应 `{code,msg,data:{ai_content}}`。
+- `stream=true`：HTTP 200，响应类型为 `text/event-stream`，并带 `Cache-Control: no-cache`、`Connection: keep-alive`、`X-Accel-Buffering: no`。
+- 帧格式（每帧以空行结束）：
+
+```text
+data: {"type":"delta","content":"增量文本"}
+
+data: {"type":"done","ai_content":"完整文本（含免责声明）"}
+
+data: {"type":"error","code":500,"msg":"错误描述"}
+```
+
+- `delta` 只包含正文增量；`done.ai_content` 与数据库保存的 assistant 内容一致。
+- 开始流之前的鉴权、参数、归属、RAG、LLM 配置错误仍返回普通 `{code,msg,data}` JSON；流中错误以 `error` 帧返回。
+- 流式成功才落库；失败或客户端中止不会写入 user/assistant 记录。
+- 免责声明由后端保证存在且完整，位置可能在正文中而非末尾；不会为移动到末尾而重复追加。
 
 ---
 

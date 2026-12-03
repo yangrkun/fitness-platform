@@ -70,6 +70,7 @@ class ProjectUpdateRequest(ProjectPayload):
 class ChatSendRequest(BaseModel):
     project_id: int = Field(..., gt=0)
     user_message: str = Field(..., max_length=4000)
+    stream: bool = False
 
     @field_validator("user_message")
     @classmethod

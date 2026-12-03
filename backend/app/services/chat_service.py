@@ -1,11 +1,16 @@
+import asyncio
+import json
 import logging
+import re
 
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 
 from ..config import settings
-from ..errors import AppError, LLMError, RAGError
+from ..database import SessionLocal
+from ..errors import AppError, LLMError, LLMStreamError, RAGError
 from ..models import ChatHistory, FitnessProject
-from .llm_client import chat_completion
+from .llm_client import chat_completion, stream_chat
 from .rag import retrieve
 
 logger = logging.getLogger(__name__)
@@ -41,12 +46,120 @@ RAG_SUFFIX = """
 """
 
 
+_DISCLAIMER_REFERENCE_HINTS = ("参考", "仅供")
+_DISCLAIMER_MEDICAL_HINTS = ("医生", "医师", "营养师", "营养", "就医", "医院")
+_DISCLAIMER_SAFETY_HINTS = (
+    "不能替代",
+    "不可替代",
+    "请就医",
+    "及时就医",
+    "就医",
+    "咨询医生",
+    "遵医嘱",
+    "如有不适",
+)
+
+_DISCLAIMER_PARAGRAPH_MAX_CHARS = 120
+_BLANK_LINE_RE = re.compile(r"\r?\n[ \t]*\r?\n+")
+
+
+def _normalize_disclaimer_text(text: str) -> str:
+    """免责声明判断前去掉所有空白，避免模型拆行或加空格导致漏判。"""
+    return re.sub(r"\s+", "", text or "")
+
+
+def _disclaimer_hits(text: str) -> tuple[bool, bool, bool]:
+    normalized = _normalize_disclaimer_text(text)
+    return (
+        any(hint in normalized for hint in _DISCLAIMER_REFERENCE_HINTS),
+        any(hint in normalized for hint in _DISCLAIMER_MEDICAL_HINTS),
+        any(hint in normalized for hint in _DISCLAIMER_SAFETY_HINTS),
+    )
+
+
+def _is_disclaimer_paragraph(paragraph: str) -> bool:
+    """保守识别独立免责声明段落；普通引用块和正文不会被误删。"""
+    text = (paragraph or "").strip()
+    if not text:
+        return False
+
+    normalized = _normalize_disclaimer_text(text)
+    standard = _normalize_disclaimer_text(settings.disclaimer)
+    has_reference, has_medical, has_safety = _disclaimer_hits(text)
+
+    # 引用块必须带有明确的安全动作（如“不能替代”“及时就医”），
+    # 或完整命中标准免责声明；仅出现“参考医生建议”这类普通引用不剥离。
+    if text.startswith(">"):
+        return has_safety or bool(standard and standard in normalized)
+
+    # 非引用块只处理短独立段落，且必须三组关键词同时命中。
+    return (
+        len(text) <= _DISCLAIMER_PARAGRAPH_MAX_CHARS
+        and has_reference
+        and has_medical
+        and has_safety
+    )
+
+
+def _paragraph_segments(text: str) -> list[tuple[str, str]]:
+    """按空行切段，保留每段后面的原始分隔符，便于删段后不改写正文。"""
+    segments: list[tuple[str, str]] = []
+    position = 0
+    for match in _BLANK_LINE_RE.finditer(text):
+        segments.append((text[position : match.start()], match.group(0)))
+        position = match.end()
+    segments.append((text[position:], ""))
+    return segments
+
+
+def strip_disclaimer_blocks(content: str) -> str:
+    """从 assistant 历史正文中剥离免责声明段落；剥离后为空则保留原文。"""
+
+    original = content or ""
+    kept: list[str] = []
+    removed = False
+    for paragraph, separator in _paragraph_segments(original):
+        if paragraph.strip() and _is_disclaimer_paragraph(paragraph):
+            removed = True
+            continue
+        kept.append(f"{paragraph}{separator}")
+
+    if not removed:
+        return original
+
+    cleaned = "".join(kept).strip()
+    return cleaned if cleaned else original
+
+
 def ensure_disclaimer(content: str) -> str:
+    """保证最终回复恰好包含一份免责声明，不移动、不改写其余正文。"""
+
     text = (content or "").strip()
-    # 必须包含完整的标准免责提示，不能只出现半句。
-    if settings.disclaimer not in text:
-        text = f"{text}\n\n> ⚠️ {settings.disclaimer}"
-    return text
+    if not text:
+        return f"> ⚠️ {settings.disclaimer}"
+
+    segments = _paragraph_segments(text)
+    hit_indexes = [
+        index
+        for index, (paragraph, _) in enumerate(segments)
+        if paragraph.strip() and _is_disclaimer_paragraph(paragraph)
+    ]
+
+    if not hit_indexes:
+        return f"{text}\n\n> ⚠️ {settings.disclaimer}"
+
+    if len(hit_indexes) == 1:
+        return text
+
+    # 多份时只保留最后一份；删除前面的重复段，其余正文保持原样。
+    drop_indexes = set(hit_indexes[:-1])
+    kept = [
+        f"{paragraph}{separator}"
+        for index, (paragraph, separator) in enumerate(segments)
+        if index not in drop_indexes
+    ]
+    cleaned = "".join(kept).strip()
+    return cleaned if cleaned else text
 
 
 def build_welcome_message(project: FitnessProject) -> str:
@@ -106,7 +219,14 @@ def send_chat_message(
         {"role": "system", "content": system_prompt}
     ]
     messages.extend(
-        {"role": item.role, "content": item.content}
+        {
+            "role": item.role,
+            "content": (
+                strip_disclaimer_blocks(item.content)
+                if item.role == "assistant"
+                else item.content
+            ),
+        }
         for item in history
         if item.role in ("user", "assistant")
     )
@@ -131,3 +251,133 @@ def send_chat_message(
     db.commit()
 
     return ai_content
+
+
+def ensure_llm_configured() -> None:
+    """流式路径在开始响应前检查 LLM 配置，配置缺失时仍返回普通 JSON 500。"""
+    if not settings.llm_configured:
+        raise AppError(500, "大模型调用失败，请检查后端 .env 中的 LLM 配置")
+
+
+def prepare_stream_messages(
+    db: Session,
+    project: FitnessProject,
+    user_message: str,
+) -> list[dict[str, str]]:
+    """在关闭请求级 Session 前完成上下文组装，只返回纯数据。"""
+
+    system_prompt = project.system_prompt
+
+    history = (
+        db.query(ChatHistory)
+        .filter(ChatHistory.project_id == project.id)
+        .order_by(ChatHistory.id.asc())
+        .all()
+    )
+
+    try:
+        snippets = retrieve(user_message)
+    except RAGError as exc:
+        logger.error("RAG 检索失败：%s", exc)
+        raise AppError(500, "RAG 检索失败，请检查后端向量库与 Embedding 配置") from exc
+
+    messages: list[dict[str, str]] = [
+        {"role": "system", "content": system_prompt}
+    ]
+    messages.extend(
+        {
+            "role": item.role,
+            "content": (
+                strip_disclaimer_blocks(item.content)
+                if item.role == "assistant"
+                else item.content
+            ),
+        }
+        for item in history
+        if item.role in ("user", "assistant")
+    )
+
+    rag_block = _build_rag_block(snippets)
+    final_user_content = (
+        f"{rag_block}{RAG_SUFFIX}{user_message}" if rag_block else user_message
+    )
+    messages.append({"role": "user", "content": final_user_content})
+    return messages
+
+
+def persist_stream_exchange(
+    project_id: int,
+    user_message: str,
+    ai_content: str,
+) -> None:
+    """流式成功后，用独立短 Session 在同一事务写入 user 和 assistant。"""
+
+    db = SessionLocal()
+    try:
+        db.add(ChatHistory(project_id=project_id, role="user", content=user_message))
+        db.add(ChatHistory(project_id=project_id, role="assistant", content=ai_content))
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        try:
+            db.close()
+        except Exception:  # noqa: BLE001
+            logger.exception("关闭流式落库 Session 失败")
+
+
+def _sse_frame(payload: dict) -> str:
+    return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+
+async def stream_chat_events(
+    messages: list[dict[str, str]],
+    project_id: int,
+    user_message: str,
+):
+    """流式生成 SSE 帧；成功提交数据库后才发送 done。"""
+
+    parts: list[str] = []
+    upstream = stream_chat(messages)
+
+    try:
+        async for delta in upstream:
+            parts.append(delta)
+            yield _sse_frame({"type": "delta", "content": delta})
+    except asyncio.CancelledError:
+        raise
+    except LLMStreamError as exc:
+        logger.error("大模型流式生成失败：%s", exc)
+        yield _sse_frame(
+            {"type": "error", "code": 500, "msg": "大模型生成失败，请稍后重试"}
+        )
+        return
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("流式生成异常：%s", exc)
+        yield _sse_frame(
+            {"type": "error", "code": 500, "msg": "生成回复失败，请稍后重试"}
+        )
+        return
+    finally:
+        await upstream.aclose()
+
+    ai_content = ensure_disclaimer("".join(parts))
+
+    try:
+        await run_in_threadpool(
+            persist_stream_exchange,
+            project_id,
+            user_message,
+            ai_content,
+        )
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("流式回复落库失败：%s", exc)
+        yield _sse_frame(
+            {"type": "error", "code": 500, "msg": "回复保存失败，请稍后重试"}
+        )
+        return
+
+    yield _sse_frame({"type": "done", "ai_content": ai_content})

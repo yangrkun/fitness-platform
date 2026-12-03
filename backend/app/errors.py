@@ -11,5 +11,9 @@ class LLMError(Exception):
     """大模型调用失败。"""
 
 
+class LLMStreamError(LLMError):
+    """流式大模型调用失败。"""
+
+
 class RAGError(Exception):
     """RAG 检索或向量库操作失败。"""

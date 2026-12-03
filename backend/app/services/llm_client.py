@@ -1,9 +1,11 @@
+import json
 import logging
+from collections.abc import AsyncIterator
 
 import httpx
 
 from ..config import settings
-from ..errors import LLMError
+from ..errors import LLMError, LLMStreamError
 
 logger = logging.getLogger(__name__)
 
@@ -74,3 +76,111 @@ def chat_completion(
     if not content:
         raise LLMError("大模型返回了空内容")
     return content
+
+
+async def stream_chat(
+    messages: list[dict[str, str]],
+    *,
+    temperature: float | None = None,
+    max_tokens: int | None = None,
+) -> AsyncIterator[str]:
+    """调用 OpenAI 兼容的流式 Chat Completions 接口，只产出正文增量。"""
+
+    if not settings.llm_configured:
+        raise LLMStreamError(
+            "未配置大模型服务，请在后端 .env 中填写 LLM_BASE_URL / LLM_API_KEY / LLM_MODEL"
+        )
+
+    payload: dict = {
+        "model": settings.llm_model,
+        "messages": messages,
+        "stream": True,
+    }
+    temp = settings.llm_temperature if temperature is None else temperature
+    if temp is not None:
+        payload["temperature"] = temp
+
+    limit = settings.llm_max_tokens if max_tokens is None else max_tokens
+    if limit and limit > 0:
+        payload["max_tokens"] = limit
+
+    headers = {
+        "Authorization": f"Bearer {settings.llm_api_key}",
+        "Content-Type": "application/json",
+        "Accept": "text/event-stream",
+    }
+    url = _endpoint(settings.llm_base_url, "chat/completions")
+    emitted = False
+
+    try:
+        async with httpx.AsyncClient(timeout=settings.llm_timeout) as client:
+            async with client.stream("POST", url, json=payload, headers=headers) as response:
+                if response.status_code >= 400:
+                    body = await response.aread()
+                    logger.error(
+                        "LLM stream HTTP %s: %s",
+                        response.status_code,
+                        body[:500],
+                    )
+                    raise LLMStreamError(f"大模型接口返回 HTTP {response.status_code}")
+
+                content_type = response.headers.get("content-type", "").lower()
+                if "text/event-stream" not in content_type:
+                    body = await response.aread()
+                    logger.error(
+                        "LLM stream content-type %s: %s",
+                        content_type,
+                        body[:500],
+                    )
+                    raise LLMStreamError("大模型没有返回 text/event-stream 流")
+
+                async for raw_line in response.aiter_lines():
+                    line = raw_line.strip()
+                    if not line or not line.startswith("data:"):
+                        continue
+
+                    data = line[5:].strip()
+                    if not data:
+                        continue
+                    if data == "[DONE]":
+                        break
+
+                    try:
+                        event = json.loads(data)
+                    except ValueError as exc:
+                        raise LLMStreamError("大模型流式帧解析失败") from exc
+
+                    if not isinstance(event, dict):
+                        raise LLMStreamError("大模型流式帧格式异常")
+
+                    choices = event.get("choices")
+                    if choices is None:
+                        continue
+                    if not isinstance(choices, list):
+                        raise LLMStreamError("大模型流式帧 choices 格式异常")
+                    if not choices:
+                        continue
+
+                    choice = choices[0]
+                    if not isinstance(choice, dict):
+                        raise LLMStreamError("大模型流式帧 choice 格式异常")
+
+                    delta = choice.get("delta")
+                    if not isinstance(delta, dict):
+                        continue
+
+                    content = delta.get("content")
+                    if isinstance(content, str) and content:
+                        emitted = True
+                        yield content
+    except LLMStreamError:
+        raise
+    except httpx.HTTPError as exc:
+        logger.exception("LLM 流式网络请求失败")
+        raise LLMStreamError(f"大模型流式请求失败：{exc}") from exc
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("LLM 流式调用失败")
+        raise LLMStreamError(f"大模型流式调用失败：{exc}") from exc
+
+    if not emitted:
+        raise LLMStreamError("大模型返回了空内容")

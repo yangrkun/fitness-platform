@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, Query
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from ..database import get_db
@@ -6,7 +7,12 @@ from ..deps import get_current_user
 from ..models import ChatHistory, User
 from ..response import ok
 from ..schemas import ChatSendRequest
-from ..services.chat_service import send_chat_message
+from ..services.chat_service import (
+    ensure_llm_configured,
+    prepare_stream_messages,
+    send_chat_message,
+    stream_chat_events,
+)
 from ..services.project_service import get_owned_project
 from ..utils import fmt_dt
 
@@ -45,5 +51,25 @@ def send_message(
     current_user: User = Depends(get_current_user),
 ):
     project = get_owned_project(db, current_user.id, payload.project_id)
-    ai_content = send_chat_message(db, project, payload.user_message)
-    return ok({"ai_content": ai_content}, "请求成功")
+
+    if not payload.stream:
+        ai_content = send_chat_message(db, project, payload.user_message)
+        return ok({"ai_content": ai_content}, "请求成功")
+
+    ensure_llm_configured()
+    messages = prepare_stream_messages(db, project, payload.user_message)
+    project_id = project.id
+    user_message = payload.user_message
+
+    # 流式响应期间不再持有请求级 Session；生成器只用下面的纯数据。
+    db.close()
+
+    return StreamingResponse(
+        stream_chat_events(messages, project_id, user_message),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
