@@ -1,0 +1,11 @@
+fastapi==0.165.0
+uvicorn[standard]==0.55.0
+SQLAlchemy==2.1.9
+PyMySQL==1.2.4
+cryptography==51.0.0
+pydantic==2.14.4
+pydantic-settings==2.16.3
+python-jose[cryptography]==3.5.0
+bcrypt==5.1.0
+httpx==0.29.0
+chromadb==1.5.9

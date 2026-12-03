@@ -1,0 +1,42 @@
+import axios from 'axios'
+
+const http = axios.create({
+  baseURL: import.meta.env.VITE_API_BASE_URL || '/api',
+  timeout: 30000
+})
+
+http.interceptors.request.use((config) => {
+  const token = localStorage.getItem('fitness_token')
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`
+  }
+  return config
+})
+
+http.interceptors.response.use(
+  (response) => {
+    const body = response.data
+    if (body && typeof body.code === 'number' && body.code !== 200) {
+      return Promise.reject(new Error(body.msg || '请求失败'))
+    }
+    return response
+  },
+  (error) => {
+    const status = error.response?.status
+    const message =
+      error.response?.data?.msg ||
+      (error.code === 'ECONNABORTED' ? '请求超时，请稍后重试' : '网络异常，请稍后重试')
+
+    if (status === 401) {
+      localStorage.removeItem('fitness_token')
+      localStorage.removeItem('fitness_username')
+      if (!window.location.pathname.startsWith('/login')) {
+        window.location.href = '/login'
+      }
+    }
+
+    return Promise.reject(new Error(message))
+  }
+)
+
+export default http
