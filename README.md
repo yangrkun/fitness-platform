@@ -108,7 +108,7 @@ docker compose ps
 docker compose logs -f backend
 ```
 
-访问：
+访问（端口由根目录 `.env` 的 `FRONTEND_PORT` / `BACKEND_PORT` 决定，默认 8080 / 8000）：
 
 - 前端：<http://localhost:8080>
 - 后端 API 文档：<http://localhost:8000/docs>
@@ -129,10 +129,12 @@ docker compose exec backend python -m scripts.init_rag --reset
 > `sql/init.sql` 只在 MySQL 数据卷首次创建时执行。修改表结构后需自行迁移或删除卷重建（会丢数据）。
 >
 > 端口冲突时修改根目录 `.env` 中的 `BACKEND_PORT` / `FRONTEND_PORT` / `MYSQL_PORT`。
+>
+> 国内网络构建提示：后端 Dockerfile 默认使用清华 PyPI 源（`PIP_INDEX_URL`），前端默认使用 npmmirror（`NPM_REGISTRY`），均可用 `--build-arg` 覆盖；Docker Hub 拉取慢时请配置镜像加速器。
 
 ### 4.2 本地开发
 
-前置：Python 3.11–3.13（Docker / CI 使用 3.11）、Node.js 20+（Docker 使用 20）、MySQL 8.0。
+前置：Python 3.11–3.13（Docker / CI 使用 3.11）、Node.js 20+（Docker 使用 20）、MySQL 5.7.26 及以上（utf8mb4）。
 
 ```bash
 # 1. 初始化数据库
@@ -171,6 +173,15 @@ npm run dev
 3. 创建成功后自动跳转对话页，能看到 AI 欢迎语
 4. 点击「生成一周训练计划」或输入问题，确认 AI 回复带安全提示
 5. 返回列表编辑 / 删除项目，确认删除后对话记录一并删除
+
+### 4.4 已验证的运行环境（本机实测）
+
+| 场景 | 数据库 | 后端 | 前端 | 说明 |
+| --- | --- | --- | --- | --- |
+| 本地开发 | phpStudy MySQL 5.7.26 @ `127.0.0.1:3307` | uvicorn @ `127.0.0.1:8001` | Vite @ `127.0.0.1:5173` | 8000/8080 被其他项目占用，故改用 8001/5173，Vite 用 `VITE_DEV_API_TARGET` 指向 8001 |
+| Docker Compose | 容器 mysql:8.0 @ 宿主 `3308` | 容器 @ 宿主 `8001` | Nginx @ 宿主 `8081` | 三容器均 healthy，Chroma 与 MySQL 数据卷重启后仍保留 |
+
+实测通过的链路：注册/登录、JWT 鉴权、项目增删改查、改档案后 system_prompt 重写、新建项目欢迎语、编辑不重复欢迎语、RAG 检索 + 真实大模型对话、回复带免责声明、跨用户 404、未登录 401、删除项目级联删对话、容器重启后向量库 11 片段不丢失。
 
 ---
 
@@ -222,6 +233,7 @@ npm run dev
 - 入库：通过 `.env` 中的 OpenAI 兼容 Embedding 接口生成向量，写入 Chroma
 - 检索：`/api/chat/send` 用用户问题检索 Top K 片段，作为参考资料拼接进 LLM 用户消息
 - 用户业务数据不会写入向量库
+- 百炼 `text-embedding-v3` 单次请求最多 10 条文本，`rag.py` 的 `BATCH_SIZE` 已设为 10；换用其他 Embedding 服务时可自行调大
 
 **更换 Embedding 模型后必须重建集合**（向量维度会变化）：
 

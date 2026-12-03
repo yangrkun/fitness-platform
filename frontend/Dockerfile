@@ -3,7 +3,10 @@ FROM node:20-alpine AS build
 WORKDIR /app
 
 COPY package*.json ./
-RUN npm ci --no-audit --no-fund
+# 国内网络直连 npm 官方源较慢，默认使用 npmmirror；可用 --build-arg 覆盖
+ARG NPM_REGISTRY=https://registry.npmmirror.com
+RUN npm config set registry ${NPM_REGISTRY} \
+    && npm ci --no-audit --no-fund
 
 COPY . .
 

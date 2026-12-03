@@ -14,7 +14,9 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .
-RUN pip install -r requirements.txt
+# 国内网络直连 PyPI 经常超时，默认使用清华源；CI/海外可用 --build-arg 覆盖
+ARG PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
+RUN pip install -r requirements.txt -i ${PIP_INDEX_URL}
 
 COPY . .
 
