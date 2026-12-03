@@ -1,4 +1,9 @@
-from pydantic import BaseModel, Field, field_validator
+from datetime import date
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from .utils import fmt_dt
 
 
 class RegisterRequest(BaseModel):
@@ -79,3 +84,147 @@ class ChatSendRequest(BaseModel):
         if not value:
             raise ValueError("不能为空")
         return value
+
+
+class PlanGenerateRequest(BaseModel):
+    project_id: int = Field(..., gt=0)
+    week_start: date | None = None
+
+
+class PlanItemPayload(BaseModel):
+    model_config = ConfigDict(extra="ignore", strict=True)
+
+    exercise: str
+    sets: int
+    reps: str
+    rest_seconds: int
+    note: str
+
+    @field_validator("exercise")
+    @classmethod
+    def validate_exercise(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("动作名称不能为空")
+        if len(value) > 60:
+            raise ValueError("exercise 不能超过 60 个字符")
+        return value
+
+    @field_validator("sets")
+    @classmethod
+    def validate_sets(cls, value: int) -> int:
+        if not 1 <= value <= 10:
+            raise ValueError("sets 必须在 1-10 之间")
+        return value
+
+    @field_validator("reps")
+    @classmethod
+    def validate_reps(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("reps 不能为空")
+        if len(value) > 20:
+            raise ValueError("reps 不能超过 20 个字符")
+        return value
+
+    @field_validator("rest_seconds")
+    @classmethod
+    def validate_rest_seconds(cls, value: int) -> int:
+        if not 0 <= value <= 300:
+            raise ValueError("rest_seconds 必须在 0-300 之间")
+        return value
+
+    @field_validator("note")
+    @classmethod
+    def validate_note(cls, value: str) -> str:
+        if len(value) > 255:
+            raise ValueError("note 不能超过 255 个字符")
+        return value
+
+
+class PlanDayPayload(BaseModel):
+    model_config = ConfigDict(extra="ignore", strict=True)
+
+    day_index: int = Field(..., ge=0, le=6)
+    day_label: str
+    focus: str
+    is_rest: bool
+    items: list[PlanItemPayload]
+
+    @field_validator("day_label")
+    @classmethod
+    def validate_day_label(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("day_label 不能为空")
+        if len(value) > 10:
+            raise ValueError("day_label 不能超过 10 个字符")
+        return value
+
+    @field_validator("focus")
+    @classmethod
+    def validate_focus(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("focus 不能为空")
+        if len(value) > 60:
+            raise ValueError("focus 不能超过 60 个字符")
+        return value
+
+    @model_validator(mode="after")
+    def validate_items(self):
+        if self.is_rest and self.items:
+            raise ValueError("休息日 items 必须为空数组")
+        if not self.is_rest and not 3 <= len(self.items) <= 6:
+            raise ValueError(
+                f"训练日 {self.day_label} 需要 3-6 个动作，当前 {len(self.items)} 个"
+            )
+        return self
+
+
+class PlanPayload(BaseModel):
+    model_config = ConfigDict(extra="ignore", strict=True)
+
+    days: list[PlanDayPayload]
+
+    @model_validator(mode="after")
+    def validate_days(self):
+        if len(self.days) != 7:
+            raise ValueError(f"days 必须恰好 7 个，当前 {len(self.days)} 个")
+        indexes = [day.day_index for day in self.days]
+        if sorted(indexes) != list(range(7)):
+            raise ValueError("day_index 必须覆盖 0-6 且不重复")
+        return self
+
+
+def build_plan_response(plan: Any) -> dict[str, Any]:
+    """把 ORM 计划对象组装成接口返回结构。"""
+
+    days = sorted(plan.days, key=lambda day: day.day_index)
+    return {
+        "plan_id": plan.id,
+        "week_start": plan.week_start.isoformat(),
+        "week_label": plan.week_label,
+        "goal_snapshot": plan.goal_snapshot,
+        "created_at": fmt_dt(plan.created_at),
+        "days": [
+            {
+                "day_index": day.day_index,
+                "day_label": day.day_label,
+                "focus": day.focus,
+                "is_rest": day.is_rest,
+                "items": [
+                    {
+                        "id": item.id,
+                        "exercise": item.exercise,
+                        "sets": item.sets,
+                        "reps": item.reps,
+                        "rest_seconds": item.rest_seconds,
+                        "note": item.note,
+                    }
+                    for item in sorted(day.items, key=lambda row: row.sort_order)
+                ],
+            }
+            for day in days
+        ],
+    }

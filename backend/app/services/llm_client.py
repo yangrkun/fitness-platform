@@ -19,6 +19,7 @@ def chat_completion(
     *,
     temperature: float | None = None,
     max_tokens: int | None = None,
+    timeout: float | None = None,
 ) -> str:
     """调用 OpenAI 兼容的 Chat Completions 接口。
 
@@ -48,8 +49,9 @@ def chat_completion(
     }
     url = _endpoint(settings.llm_base_url, "chat/completions")
 
+    request_timeout = settings.llm_timeout if timeout is None else timeout
     try:
-        with httpx.Client(timeout=settings.llm_timeout) as client:
+        with httpx.Client(timeout=request_timeout) as client:
             response = client.post(url, json=payload, headers=headers)
     except httpx.HTTPError as exc:
         logger.exception("LLM 网络请求失败")

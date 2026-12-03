@@ -1,12 +1,26 @@
-from datetime import datetime
+from datetime import date, datetime
 
-from sqlalchemy import BigInteger, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    Date,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    SmallInteger,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.dialects.mysql import TINYINT
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .database import Base
 
 # MySQL 使用 BIGINT；SQLite（集成测试 / 本地快速验证）需要 INTEGER 才能自增。
 ID_TYPE = BigInteger().with_variant(Integer, "sqlite")
+DAY_INDEX_TYPE = SmallInteger().with_variant(TINYINT, "mysql")
 
 
 class User(Base):
@@ -70,3 +84,86 @@ class ChatHistory(Base):
     create_time: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, nullable=False)
 
     project: Mapped["FitnessProject"] = relationship(back_populates="chats")
+
+
+class TrainingPlan(Base):
+    __tablename__ = "training_plan"
+    __table_args__ = (
+        UniqueConstraint(
+            "project_id",
+            "week_start",
+            name="uk_training_plan_project_week",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(ID_TYPE, primary_key=True, autoincrement=True)
+    project_id: Mapped[int] = mapped_column(
+        ID_TYPE,
+        ForeignKey("fitness_project.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    week_start: Mapped[date] = mapped_column(Date, nullable=False)
+    week_label: Mapped[str] = mapped_column(String(40), nullable=False)
+    goal_snapshot: Mapped[str] = mapped_column(String(255), nullable=False)
+    raw_json: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.now, nullable=False
+    )
+
+    days: Mapped[list["TrainingPlanDay"]] = relationship(
+        back_populates="plan",
+        cascade="all, delete-orphan",
+        order_by="TrainingPlanDay.day_index",
+    )
+
+
+class TrainingPlanDay(Base):
+    __tablename__ = "training_plan_day"
+    __table_args__ = (
+        UniqueConstraint(
+            "plan_id",
+            "day_index",
+            name="uk_training_plan_day_plan_day",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(ID_TYPE, primary_key=True, autoincrement=True)
+    plan_id: Mapped[int] = mapped_column(
+        ID_TYPE,
+        ForeignKey("training_plan.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    day_index: Mapped[int] = mapped_column(DAY_INDEX_TYPE, nullable=False)
+    day_label: Mapped[str] = mapped_column(String(10), nullable=False)
+    focus: Mapped[str] = mapped_column(String(60), nullable=False)
+    is_rest: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    sort_order: Mapped[int] = mapped_column(Integer, nullable=False)
+
+    plan: Mapped["TrainingPlan"] = relationship(back_populates="days")
+    items: Mapped[list["TrainingPlanItem"]] = relationship(
+        back_populates="day",
+        cascade="all, delete-orphan",
+        order_by="TrainingPlanItem.sort_order",
+    )
+
+
+class TrainingPlanItem(Base):
+    __tablename__ = "training_plan_item"
+
+    id: Mapped[int] = mapped_column(ID_TYPE, primary_key=True, autoincrement=True)
+    day_id: Mapped[int] = mapped_column(
+        ID_TYPE,
+        ForeignKey("training_plan_day.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    exercise: Mapped[str] = mapped_column(String(60), nullable=False)
+    sets: Mapped[int] = mapped_column(Integer, nullable=False)
+    reps: Mapped[str] = mapped_column(String(20), nullable=False)
+    rest_seconds: Mapped[int] = mapped_column(Integer, nullable=False)
+    note: Mapped[str] = mapped_column(String(255), nullable=False)
+    sort_order: Mapped[int] = mapped_column(Integer, nullable=False)
+
+    day: Mapped["TrainingPlanDay"] = relationship(back_populates="items")

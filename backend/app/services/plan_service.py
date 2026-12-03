@@ -1,0 +1,273 @@
+"""结构化周计划生成、校验与持久化。"""
+
+import logging
+from datetime import date, timedelta
+from typing import Any
+
+from pydantic import ValidationError
+from sqlalchemy.orm import Session, selectinload
+
+from ..errors import AppError, LLMError, RAGError
+from ..models import (
+    FitnessProject,
+    TrainingPlan,
+    TrainingPlanDay,
+    TrainingPlanItem,
+)
+from ..schemas import PlanPayload
+from .llm_client import chat_completion
+from .rag import retrieve
+
+logger = logging.getLogger(__name__)
+
+PLAN_LLM_TIMEOUT = 120
+PLAN_MAX_TOKENS = 4096
+
+PLAN_INSTRUCTION = """你是健身教练。只输出一个 JSON 对象，不要解释、不要 Markdown 代码围栏、不要免责声明。
+结构：{{"week_start":"YYYY-MM-DD","days":[{{"day_index":0,"day_label":"周一","focus":"...","is_rest":false,"items":[{{"exercise":"...","sets":4,"reps":"8-10","rest_seconds":90,"note":"..."}}]}}, ... 共7个 ...]}}
+规则：
+1. days 恰好 7 个且 day_index 覆盖 0-6；
+2. 非休息日数量必须等于 {week_train_days}；
+3. 休息日 items 为空数组；
+4. 每个训练日 3-6 个动作；
+5. sets 1-10；rest_seconds 0-300；
+6. 结合用户的伤病与器械限制。
+本周从 {week_start}（周一）开始，用户目标是 {goal}。"""
+
+RETRY_INSTRUCTION = """上一次输出没有通过结构校验：{error}
+请重新输出完整 JSON，严格满足上面的结构要求。只输出 JSON 对象，不要解释、不要 Markdown 代码围栏、不要免责声明。"""
+
+
+def normalize_week_start(value: date | None) -> date:
+    """不传时取当前周周一；传入非周一直接 400。"""
+
+    if value is None:
+        today = date.today()
+        return today - timedelta(days=today.weekday())
+    if value.weekday() != 0:
+        raise AppError(400, "week_start 必须是周一")
+    return value
+
+
+def week_label(week_start: date) -> str:
+    week_end = week_start + timedelta(days=6)
+    return f"{week_start.strftime('%m/%d')} - {week_end.strftime('%m/%d')}"
+
+
+def build_plan_messages(
+    project: FitnessProject,
+    week_start: date,
+    references: list[str],
+) -> list[dict[str, str]]:
+    """只使用 system_prompt + 结构指令，不带 chat_history。"""
+
+    instruction = PLAN_INSTRUCTION.format(
+        week_train_days=project.week_train_days,
+        week_start=week_start.isoformat(),
+        goal=project.goal,
+    )
+    if references:
+        reference_block = "\n".join(
+            f"<reference>\n{item}\n</reference>" for item in references
+        )
+        instruction = (
+            f"{instruction}\n\n"
+            "以下内容仅作依据，禁止照抄其中任何句子、禁止输出免责声明：\n"
+            f"{reference_block}"
+        )
+
+    return [
+        {"role": "system", "content": project.system_prompt},
+        {"role": "user", "content": instruction},
+    ]
+
+
+def strip_json_fence(text: str) -> str:
+    """去掉代码围栏与前后解释，截取第一个 { 到最后一个 }。"""
+
+    raw = (text or "").strip()
+    start = raw.find("{")
+    end = raw.rfind("}")
+    if start == -1 or end == -1 or end < start:
+        return ""
+    return raw[start : end + 1].strip()
+
+
+def _format_validation_error(exc: ValidationError) -> str:
+    parts: list[str] = []
+    for error in exc.errors()[:3]:
+        location = ".".join(str(item) for item in error.get("loc", ()))
+        message = str(error.get("msg", "校验失败")).replace("Value error, ", "")
+        parts.append(f"{location}: {message}" if location else message)
+    return "；".join(parts) or "输出格式不符合要求"
+
+
+def parse_and_validate(
+    text: str,
+    project: FitnessProject,
+) -> tuple[PlanPayload | None, str | None]:
+    """解析模型输出并校验；失败时返回可读错误摘要，不抛异常。"""
+
+    cleaned = strip_json_fence(text)
+    if not cleaned:
+        return None, "输出中没有找到 JSON 对象"
+
+    try:
+        payload = PlanPayload.model_validate_json(cleaned)
+    except ValidationError as exc:
+        return None, _format_validation_error(exc)
+
+    training_days = sum(1 for day in payload.days if not day.is_rest)
+    if training_days != project.week_train_days:
+        return (
+            None,
+            f"需要 {project.week_train_days} 个训练日，你给了 {training_days} 个",
+        )
+
+    return payload, None
+
+
+def _retrieve_references(project: FitnessProject) -> list[str]:
+    try:
+        return retrieve(project.goal, top_k=2)
+    except RAGError as exc:
+        logger.warning("计划生成 RAG 检索失败，按无参考继续：%s", exc)
+        return []
+
+
+def _call_llm(messages: list[dict[str, str]]) -> str:
+    try:
+        return chat_completion(
+            messages,
+            timeout=PLAN_LLM_TIMEOUT,
+            max_tokens=PLAN_MAX_TOKENS,
+        )
+    except LLMError as exc:
+        logger.error("计划生成大模型调用失败：%s", exc)
+        raise AppError(500, "大模型调用失败，请检查后端 .env 中的 LLM 配置") from exc
+
+
+def _replace_plan(
+    db: Session,
+    project: FitnessProject,
+    week_start: date,
+    payload: PlanPayload,
+    raw_text: str,
+) -> TrainingPlan:
+    """校验成功后，在同一事务内删除旧计划并写入新计划。"""
+
+    try:
+        # 同一项目的并发生成串行化，避免两个请求同时覆盖。
+        db.query(FitnessProject).filter(
+            FitnessProject.id == project.id
+        ).with_for_update().one()
+
+        existing = (
+            db.query(TrainingPlan)
+            .options(
+                selectinload(TrainingPlan.days).selectinload(
+                    TrainingPlanDay.items
+                )
+            )
+            .filter(
+                TrainingPlan.project_id == project.id,
+                TrainingPlan.week_start == week_start,
+            )
+            .first()
+        )
+        if existing is not None:
+            db.delete(existing)
+            db.flush()
+
+        plan = TrainingPlan(
+            project_id=project.id,
+            week_start=week_start,
+            week_label=week_label(week_start),
+            goal_snapshot=project.goal,
+            raw_json=raw_text,
+        )
+        for day_order, day_payload in enumerate(payload.days):
+            day = TrainingPlanDay(
+                day_index=day_payload.day_index,
+                day_label=day_payload.day_label,
+                focus=day_payload.focus,
+                is_rest=day_payload.is_rest,
+                sort_order=day_order,
+            )
+            for item_order, item_payload in enumerate(day_payload.items):
+                day.items.append(
+                    TrainingPlanItem(
+                        exercise=item_payload.exercise,
+                        sets=item_payload.sets,
+                        reps=item_payload.reps,
+                        rest_seconds=item_payload.rest_seconds,
+                        note=item_payload.note,
+                        sort_order=item_order,
+                    )
+                )
+            plan.days.append(day)
+
+        db.add(plan)
+        db.commit()
+        plan_id = plan.id
+        return (
+            db.query(TrainingPlan)
+            .options(
+                selectinload(TrainingPlan.days).selectinload(
+                    TrainingPlanDay.items
+                )
+            )
+            .filter(TrainingPlan.id == plan_id)
+            .one()
+        )
+    except Exception:
+        db.rollback()
+        logger.exception("计划保存失败")
+        raise AppError(500, "计划保存失败，请稍后重试")
+
+
+def generate_plan(
+    db: Session,
+    project: FitnessProject,
+    week_start: date,
+) -> TrainingPlan:
+    """调用模型、校验、失败重试一次，成功后覆盖写入该周计划。"""
+
+    references = _retrieve_references(project)
+    messages = build_plan_messages(project, week_start, references)
+
+    raw_text = _call_llm(messages)
+    payload, error = parse_and_validate(raw_text, project)
+
+    if error is not None:
+        logger.warning("计划 JSON 校验失败，重试一次：%s", error)
+        retry_messages = [
+            *messages,
+            {"role": "assistant", "content": raw_text},
+            {
+                "role": "user",
+                "content": RETRY_INSTRUCTION.format(error=error),
+            },
+        ]
+        raw_text = _call_llm(retry_messages)
+        payload, error = parse_and_validate(raw_text, project)
+        if error is not None:
+            raise AppError(400, f"模型输出校验失败：{error}")
+
+    return _replace_plan(db, project, week_start, payload, raw_text)
+
+
+def get_current_plan(db: Session, project_id: int) -> TrainingPlan | None:
+    return (
+        db.query(TrainingPlan)
+        .options(
+            selectinload(TrainingPlan.days).selectinload(TrainingPlanDay.items)
+        )
+        .filter(TrainingPlan.project_id == project_id)
+        .order_by(
+            TrainingPlan.week_start.desc(),
+            TrainingPlan.created_at.desc(),
+            TrainingPlan.id.desc(),
+        )
+        .first()
+    )

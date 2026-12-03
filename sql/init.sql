@@ -54,3 +54,51 @@ CREATE TABLE IF NOT EXISTS `chat_history` (
   CONSTRAINT `fk_chat_history_project`
     FOREIGN KEY (`project_id`) REFERENCES `fitness_project` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='对话记录表';
+
+-- 4. 周训练计划表
+CREATE TABLE IF NOT EXISTS `training_plan` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT COMMENT '计划ID',
+  `project_id` BIGINT NOT NULL COMMENT '所属健身项目ID',
+  `week_start` DATE NOT NULL COMMENT '周一日期',
+  `week_label` VARCHAR(40) NOT NULL COMMENT '周显示标签',
+  `goal_snapshot` VARCHAR(255) NOT NULL COMMENT '生成时目标快照',
+  `raw_json` TEXT NOT NULL COMMENT '模型原始 JSON 输出',
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_training_plan_project_week` (`project_id`, `week_start`),
+  KEY `idx_training_plan_project` (`project_id`),
+  CONSTRAINT `fk_training_plan_project`
+    FOREIGN KEY (`project_id`) REFERENCES `fitness_project` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='周训练计划表';
+
+-- 5. 计划每日表
+CREATE TABLE IF NOT EXISTS `training_plan_day` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT COMMENT '计划日ID',
+  `plan_id` BIGINT NOT NULL COMMENT '所属计划ID',
+  `day_index` TINYINT NOT NULL COMMENT '0-6，0=周一',
+  `day_label` VARCHAR(10) NOT NULL COMMENT '周一至周日',
+  `focus` VARCHAR(60) NOT NULL COMMENT '训练部位/休息',
+  `is_rest` TINYINT(1) NOT NULL DEFAULT 0 COMMENT '是否休息日',
+  `sort_order` INT NOT NULL COMMENT '排序',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_training_plan_day_plan_day` (`plan_id`, `day_index`),
+  KEY `idx_training_plan_day_plan` (`plan_id`),
+  CONSTRAINT `fk_training_plan_day_plan`
+    FOREIGN KEY (`plan_id`) REFERENCES `training_plan` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='计划每日表';
+
+-- 6. 计划动作表
+CREATE TABLE IF NOT EXISTS `training_plan_item` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT COMMENT '计划动作ID',
+  `day_id` BIGINT NOT NULL COMMENT '所属计划日ID',
+  `exercise` VARCHAR(60) NOT NULL COMMENT '动作名称',
+  `sets` INT NOT NULL COMMENT '组数',
+  `reps` VARCHAR(20) NOT NULL COMMENT '次数/时长',
+  `rest_seconds` INT NOT NULL COMMENT '组间休息秒数',
+  `note` VARCHAR(255) NOT NULL COMMENT '动作提示',
+  `sort_order` INT NOT NULL COMMENT '当日排序',
+  PRIMARY KEY (`id`),
+  KEY `idx_training_plan_item_day` (`day_id`),
+  CONSTRAINT `fk_training_plan_item_day`
+    FOREIGN KEY (`day_id`) REFERENCES `training_plan_day` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='计划动作表';
