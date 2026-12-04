@@ -26,7 +26,31 @@ const forceConfirmOpen = ref(false)
 const conflictCount = ref(null)
 const pendingIds = ref(new Set())
 
+const routeWeekStart = computed(() => {
+  const value = route.query.week_start
+  return typeof value === 'string' && value ? value : null
+})
 const projectId = computed(() => Number(route.params.projectId))
+
+function parseDateOnly(value) {
+  const [year, month, day] = String(value).split('-').map(Number)
+  return new Date(year, month - 1, day)
+}
+
+function formatWeekRange(value) {
+  const start = parseDateOnly(value)
+  const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6)
+  const fmt = (date) =>
+    `${String(date.getMonth() + 1).padStart(2, '0')}/${String(date.getDate()).padStart(2, '0')}`
+  return `${fmt(start)} - ${fmt(end)}`
+}
+
+const displayWeekLabel = computed(() => {
+  if (plan.value?.week_label) return plan.value.week_label
+  if (routeWeekStart.value) return formatWeekRange(routeWeekStart.value)
+  return null
+})
+
 const trainingDays = computed(() =>
   plan.value ? plan.value.days.filter((day) => !day.is_rest).length : 0
 )
@@ -66,7 +90,7 @@ async function loadPage() {
   try {
     const [detail, current] = await Promise.all([
       getProject(projectId.value),
-      getCurrentPlan(projectId.value)
+      getCurrentPlan(projectId.value, routeWeekStart.value)
     ])
     project.value = detail
     plan.value = current
@@ -193,7 +217,7 @@ async function generate(weekStart, force = false) {
 
 function generateCurrentWeek() {
   if (generating.value || !project.value) return
-  generate()
+  generate(routeWeekStart.value || undefined)
 }
 
 function requestRegenerate() {
@@ -240,7 +264,7 @@ function cancelForceRegenerate() {
           <h1>{{ project?.project_name || '训练计划' }}</h1>
           <span v-if="project" class="tag">{{ project.goal }}</span>
         </div>
-        <p>{{ plan ? `${plan.week_label} · 结构化周计划` : 'AI 生成的一周训练安排' }}</p>
+        <p>{{ displayWeekLabel ? `${displayWeekLabel} · 结构化周计划` : 'AI 生成的一周训练安排' }}</p>
       </div>
 
       <div class="topbar-spacer" />

@@ -1,8 +1,11 @@
+from datetime import date
+
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..deps import get_current_user
+from ..errors import AppError
 from ..models import User
 from ..response import ok
 from ..schemas import CheckinRequest, PlanGenerateRequest
@@ -37,14 +40,17 @@ def generate(
     return ok(build_plan_payload(db, plan), "生成成功")
 
 
-@router.get("/current", summary="获取项目最新训练计划")
+@router.get("/current", summary="获取项目最新训练计划或指定周计划")
 def current(
     project_id: int = Query(..., gt=0),
+    week_start: date | None = Query(default=None),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     project = get_owned_project(db, current_user.id, project_id)
-    plan = get_current_plan(db, project.id)
+    if week_start is not None and week_start.weekday() != 0:
+        raise AppError(400, "week_start 必须是周一")
+    plan = get_current_plan(db, project.id, week_start)
     return ok(
         build_plan_payload(db, plan) if plan is not None else None,
         "查询成功",

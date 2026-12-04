@@ -49,9 +49,13 @@ export function generatePlan(payload) {
     .then((res) => res.data.data)
 }
 
-export function getCurrentPlan(projectId) {
+export function getCurrentPlan(projectId, weekStart = null) {
+  const params = { project_id: projectId }
+  if (weekStart) {
+    params.week_start = weekStart
+  }
   return http
-    .get('/plan/current', { params: { project_id: projectId } })
+    .get('/plan/current', { params })
     .then((res) => res.data.data)
 }
 

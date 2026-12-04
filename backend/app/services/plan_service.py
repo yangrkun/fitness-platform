@@ -478,17 +478,22 @@ def generate_plan(
     )
 
 
-def get_current_plan(db: Session, project_id: int) -> TrainingPlan | None:
-    return (
+def get_current_plan(
+    db: Session,
+    project_id: int,
+    week_start: date | None = None,
+) -> TrainingPlan | None:
+    query = (
         db.query(TrainingPlan)
         .options(
             selectinload(TrainingPlan.days).selectinload(TrainingPlanDay.items)
         )
         .filter(TrainingPlan.project_id == project_id)
-        .order_by(
-            TrainingPlan.week_start.desc(),
-            TrainingPlan.created_at.desc(),
-            TrainingPlan.id.desc(),
-        )
-        .first()
     )
+    if week_start is not None:
+        query = query.filter(TrainingPlan.week_start == week_start)
+    return query.order_by(
+        TrainingPlan.week_start.desc(),
+        TrainingPlan.created_at.desc(),
+        TrainingPlan.id.desc(),
+    ).first()
