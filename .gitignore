@@ -19,6 +19,9 @@ venv/
 # 向量库 / 本地数据
 backend/data/
 data/
+!backend/data/
+backend/data/*
+!backend/data/eval_report.md
 *.sqlite3
 
 # Node
