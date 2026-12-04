@@ -93,7 +93,11 @@ async function loadAll() {
       getChatHistory(projectId.value)
     ])
     project.value = detail
-    messages.value = history
+    messages.value = history.map((message) => ({
+      ...message,
+      references: Array.isArray(message.references) ? message.references : [],
+      referencesOpen: false
+    }))
   } catch (error) {
     historyError.value = error.message
     if (error.message.includes('项目不存在') || error.message.includes('无权')) {
@@ -177,7 +181,7 @@ function handleUnauthorized() {
   window.location.href = '/login'
 }
 
-function applyDone(content, requestId) {
+function applyDone(content, references, requestId) {
   if (requestId !== activeRequestId) return
   const current = pending.value
   if (!current) return
@@ -185,23 +189,42 @@ function applyDone(content, requestId) {
   clearDeltaBuffer()
   const now = new Date().toISOString()
   const stamp = Date.now()
+  const safeReferences = Array.isArray(references) ? references : []
   messages.value.push(
     {
       id: `local-user-${stamp}`,
       role: 'user',
       content: current.userContent,
+      references: [],
+      referencesOpen: false,
       create_time: now
     },
     {
       id: `local-ai-${stamp}`,
       role: 'assistant',
       content,
+      references: safeReferences,
+      referencesOpen: false,
       create_time: now
     }
   )
   pending.value = null
   sending.value = false
   scrollToBottom()
+}
+
+function toggleReferences(message) {
+  message.referencesOpen = !message.referencesOpen
+}
+
+function formatReferenceScore(score) {
+  const value = Number(score)
+  return Number.isFinite(value) ? Math.round(value * 100) : 0
+}
+
+function snippetPreview(snippet) {
+  const text = String(snippet || '')
+  return text.length > 100 ? `${text.slice(0, 100)}…` : text
 }
 
 function processFrame(frame, requestId) {
@@ -232,7 +255,7 @@ function processFrame(frame, requestId) {
       if (typeof event.ai_content !== 'string' || !event.ai_content) {
         throw new Error('流式响应缺少完整内容，本条未保存')
       }
-      applyDone(event.ai_content, requestId)
+      applyDone(event.ai_content, event.references, requestId)
       return true
     } else if (event.type === 'error') {
       throw new Error(event.msg || '生成失败，请稍后重试')
@@ -549,6 +572,47 @@ function goBack() {
                     v-html="renderMarkdown(message.content)"
                   />
                   <div v-else class="plain">{{ message.content }}</div>
+
+                  <div
+                    v-if="message.role === 'assistant' && message.references?.length"
+                    class="references"
+                  >
+                    <button
+                      class="references-toggle"
+                      type="button"
+                      :aria-expanded="message.referencesOpen"
+                      @click="toggleReferences(message)"
+                    >
+                      <span>参考依据 · {{ message.references.length }} 条</span>
+                      <svg
+                        :class="['references-caret', { open: message.referencesOpen }]"
+                        width="11"
+                        height="11"
+                        viewBox="0 0 12 12"
+                        fill="none"
+                        aria-hidden="true"
+                      >
+                        <path d="m2.5 4.2 3.5 3.6 3.5-3.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+                      </svg>
+                    </button>
+
+                    <div v-if="message.referencesOpen" class="references-panel">
+                      <div
+                        v-for="(reference, index) in message.references"
+                        :key="`${message.id}-reference-${index}`"
+                        class="reference-item"
+                      >
+                        <div class="reference-meta">
+                          <span class="reference-index">#{{ index + 1 }}</span>
+                          <span class="reference-source">{{ reference.source }}</span>
+                          <span class="reference-score">
+                            {{ formatReferenceScore(reference.score) }}%
+                          </span>
+                        </div>
+                        <p class="reference-snippet">{{ snippetPreview(reference.snippet) }}</p>
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </div>
 
@@ -1052,6 +1116,108 @@ function goBack() {
 
 .message.user .plain {
   color: #ffffff;
+}
+
+.references {
+  margin-top: 11px;
+  padding-top: 8px;
+  border-top: 1px dashed #e1e9e5;
+}
+
+.references-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: #6f8591;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  line-height: 1.4;
+}
+
+.references-toggle:hover {
+  color: #456e80;
+}
+
+.references-toggle:focus-visible {
+  outline: 2px solid rgba(64, 108, 128, 0.3);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.references-caret {
+  flex-shrink: 0;
+  transition: transform 0.18s ease;
+}
+
+.references-caret.open {
+  transform: rotate(180deg);
+}
+
+.references-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid #e1e9ed;
+  border-radius: 12px;
+  background: #f6f9fb;
+}
+
+.reference-item {
+  min-width: 0;
+}
+
+.reference-item + .reference-item {
+  padding-top: 8px;
+  border-top: 1px solid #e6edf1;
+}
+
+.reference-meta {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  color: #758b97;
+  font-size: 10.5px;
+}
+
+.reference-index {
+  flex-shrink: 0;
+  color: #8aa0aa;
+  font-weight: 700;
+}
+
+.reference-source {
+  min-width: 0;
+  overflow: hidden;
+  color: #617c89;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reference-score {
+  flex-shrink: 0;
+  margin-left: auto;
+  color: #4f7a8d;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.reference-snippet {
+  margin: 4px 0 0;
+  color: #607985;
+  font-size: 11.5px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 .typing {
