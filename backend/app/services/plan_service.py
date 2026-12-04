@@ -1,20 +1,23 @@
-"""结构化周计划生成、校验与持久化。"""
+"""结构化周计划生成、校验、持久化与打卡进度。"""
 
 import logging
-from datetime import date, timedelta
-from typing import Any
+from datetime import date, datetime, timedelta
 
 from pydantic import ValidationError
+from sqlalchemy import func
+from sqlalchemy.dialects.mysql import insert as mysql_insert
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from ..errors import AppError, LLMError, RAGError
 from ..models import (
     FitnessProject,
+    PlanCheckin,
     TrainingPlan,
     TrainingPlanDay,
     TrainingPlanItem,
 )
-from ..schemas import PlanPayload
+from ..schemas import PlanPayload, Progress, build_plan_response
 from .llm_client import chat_completion
 from .rag import retrieve
 
@@ -147,14 +150,204 @@ def _call_llm(messages: list[dict[str, str]]) -> str:
         raise AppError(500, "大模型调用失败，请检查后端 .env 中的 LLM 配置") from exc
 
 
+def compute_progress(db: Session, plan_id: int) -> dict:
+    """按非休息日 item 计算完成进度；休息日不进分母。"""
+
+    total = int(
+        db.query(func.count(TrainingPlanItem.id))
+        .join(TrainingPlanDay, TrainingPlanItem.day_id == TrainingPlanDay.id)
+        .filter(
+            TrainingPlanDay.plan_id == plan_id,
+            TrainingPlanDay.is_rest.is_(False),
+        )
+        .scalar()
+        or 0
+    )
+    completed = int(
+        db.query(func.count(PlanCheckin.id))
+        .join(TrainingPlanItem, PlanCheckin.item_id == TrainingPlanItem.id)
+        .join(TrainingPlanDay, TrainingPlanItem.day_id == TrainingPlanDay.id)
+        .filter(
+            TrainingPlanDay.plan_id == plan_id,
+            TrainingPlanDay.is_rest.is_(False),
+        )
+        .scalar()
+        or 0
+    )
+    rate = round(completed / total, 2) if total else 0.0
+    return Progress(completed=completed, total=total, rate=rate).model_dump()
+
+
+def completed_item_ids(db: Session, plan_id: int) -> set[int]:
+    rows = (
+        db.query(PlanCheckin.item_id)
+        .join(TrainingPlanItem, PlanCheckin.item_id == TrainingPlanItem.id)
+        .join(TrainingPlanDay, TrainingPlanItem.day_id == TrainingPlanDay.id)
+        .filter(TrainingPlanDay.plan_id == plan_id)
+        .all()
+    )
+    return {row[0] for row in rows}
+
+
+def build_plan_payload(db: Session, plan: TrainingPlan) -> dict:
+    return build_plan_response(
+        plan,
+        compute_progress(db, plan.id),
+        completed_item_ids(db, plan.id),
+    )
+
+
+def get_project_for_item(
+    db: Session,
+    user_id: int,
+    item_id: int,
+) -> FitnessProject:
+    """从 item 经 day、plan 找到项目，并校验项目属于当前用户。"""
+
+    project = (
+        db.query(FitnessProject)
+        .join(TrainingPlan, TrainingPlan.project_id == FitnessProject.id)
+        .join(TrainingPlanDay, TrainingPlanDay.plan_id == TrainingPlan.id)
+        .join(TrainingPlanItem, TrainingPlanItem.day_id == TrainingPlanDay.id)
+        .filter(
+            TrainingPlanItem.id == item_id,
+            FitnessProject.user_id == user_id,
+        )
+        .first()
+    )
+    if project is None:
+        raise AppError(404, "动作不存在或不属于当前用户")
+    return project
+
+
+def _owned_item_plan_id(
+    db: Session,
+    project: FitnessProject,
+    item_id: int,
+) -> int:
+    row = (
+        db.query(TrainingPlanDay.plan_id)
+        .join(TrainingPlanItem, TrainingPlanItem.day_id == TrainingPlanDay.id)
+        .join(TrainingPlan, TrainingPlan.id == TrainingPlanDay.plan_id)
+        .filter(
+            TrainingPlanItem.id == item_id,
+            TrainingPlan.project_id == project.id,
+        )
+        .first()
+    )
+    if row is None:
+        raise AppError(404, "动作不存在或不属于当前用户")
+    return row[0]
+
+
+def _lock_project(db: Session, project: FitnessProject) -> None:
+    db.query(FitnessProject).filter(
+        FitnessProject.id == project.id
+    ).with_for_update().one()
+
+
+def _count_plan_checkins(
+    db: Session,
+    plan_id: int,
+    *,
+    for_update: bool = False,
+) -> int:
+    query = (
+        db.query(PlanCheckin.id)
+        .join(TrainingPlanItem, PlanCheckin.item_id == TrainingPlanItem.id)
+        .join(TrainingPlanDay, TrainingPlanItem.day_id == TrainingPlanDay.id)
+        .filter(TrainingPlanDay.plan_id == plan_id)
+    )
+    if for_update:
+        query = query.with_for_update()
+    return len(query.all())
+
+
+def count_week_checkins(
+    db: Session,
+    project_id: int,
+    week_start: date,
+) -> tuple[int, int | None]:
+    plan_id = (
+        db.query(TrainingPlan.id)
+        .filter(
+            TrainingPlan.project_id == project_id,
+            TrainingPlan.week_start == week_start,
+        )
+        .scalar()
+    )
+    if plan_id is None:
+        return 0, None
+    return _count_plan_checkins(db, plan_id), plan_id
+
+
+def _checkin_conflict_message(count: int) -> str:
+    return (
+        f"本周已有 {count} 条打卡记录，重新生成会清除，请确认后重试"
+    )
+
+
+def checkin_item(
+    db: Session,
+    project: FitnessProject,
+    item_id: int,
+) -> dict:
+    """幂等打卡；已存在时保持 completed_at 不变。"""
+
+    _owned_item_plan_id(db, project, item_id)
+    _lock_project(db, project)
+    plan_id = _owned_item_plan_id(db, project, item_id)
+
+    statement = mysql_insert(PlanCheckin.__table__).values(
+        item_id=item_id,
+        completed_at=datetime.now(),
+    )
+    statement = statement.on_duplicate_key_update(
+        item_id=statement.inserted.item_id
+    )
+
+    try:
+        db.execute(statement)
+        progress = compute_progress(db, plan_id)
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        _owned_item_plan_id(db, project, item_id)
+        logger.exception("打卡写入失败")
+        raise AppError(500, "打卡失败，请稍后重试") from exc
+
+    return {"item_id": item_id, "completed": True, "progress": progress}
+
+
+def remove_checkin(
+    db: Session,
+    project: FitnessProject,
+    item_id: int,
+) -> dict:
+    """幂等取消打卡；不存在也算成功。"""
+
+    _owned_item_plan_id(db, project, item_id)
+    _lock_project(db, project)
+    plan_id = _owned_item_plan_id(db, project, item_id)
+
+    db.query(PlanCheckin).filter(PlanCheckin.item_id == item_id).delete(
+        synchronize_session=False
+    )
+    progress = compute_progress(db, plan_id)
+    db.commit()
+    return {"item_id": item_id, "completed": False, "progress": progress}
+
+
 def _replace_plan(
     db: Session,
     project: FitnessProject,
     week_start: date,
     payload: PlanPayload,
     raw_text: str,
+    *,
+    force: bool,
 ) -> TrainingPlan:
-    """校验成功后，在同一事务内删除旧计划并写入新计划。"""
+    """校验成功后，在同一事务内检查打卡并删除旧计划、写入新计划。"""
 
     try:
         # 同一项目的并发生成串行化，避免两个请求同时覆盖。
@@ -176,6 +369,17 @@ def _replace_plan(
             .first()
         )
         if existing is not None:
+            if not force:
+                checkin_count = _count_plan_checkins(
+                    db,
+                    existing.id,
+                    for_update=True,
+                )
+                if checkin_count:
+                    raise AppError(
+                        409,
+                        _checkin_conflict_message(checkin_count),
+                    )
             db.delete(existing)
             db.flush()
 
@@ -220,6 +424,9 @@ def _replace_plan(
             .filter(TrainingPlan.id == plan_id)
             .one()
         )
+    except AppError:
+        db.rollback()
+        raise
     except Exception:
         db.rollback()
         logger.exception("计划保存失败")
@@ -230,8 +437,15 @@ def generate_plan(
     db: Session,
     project: FitnessProject,
     week_start: date,
+    *,
+    force: bool = False,
 ) -> TrainingPlan:
     """调用模型、校验、失败重试一次，成功后覆盖写入该周计划。"""
+
+    if not force:
+        checkin_count, _ = count_week_checkins(db, project.id, week_start)
+        if checkin_count:
+            raise AppError(409, _checkin_conflict_message(checkin_count))
 
     references = _retrieve_references(project)
     messages = build_plan_messages(project, week_start, references)
@@ -254,7 +468,14 @@ def generate_plan(
         if error is not None:
             raise AppError(400, f"模型输出校验失败：{error}")
 
-    return _replace_plan(db, project, week_start, payload, raw_text)
+    return _replace_plan(
+        db,
+        project,
+        week_start,
+        payload,
+        raw_text,
+        force=force,
+    )
 
 
 def get_current_plan(db: Session, project_id: int) -> TrainingPlan | None:

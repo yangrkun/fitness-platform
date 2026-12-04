@@ -5,11 +5,15 @@ from ..database import get_db
 from ..deps import get_current_user
 from ..models import User
 from ..response import ok
-from ..schemas import PlanGenerateRequest, build_plan_response
+from ..schemas import CheckinRequest, PlanGenerateRequest
 from ..services.plan_service import (
+    build_plan_payload,
+    checkin_item,
     generate_plan,
     get_current_plan,
+    get_project_for_item,
     normalize_week_start,
+    remove_checkin,
 )
 from ..services.project_service import get_owned_project
 
@@ -24,8 +28,13 @@ def generate(
 ):
     project = get_owned_project(db, current_user.id, payload.project_id)
     week_start = normalize_week_start(payload.week_start)
-    plan = generate_plan(db, project, week_start)
-    return ok(build_plan_response(plan), "生成成功")
+    plan = generate_plan(
+        db,
+        project,
+        week_start,
+        force=payload.force,
+    )
+    return ok(build_plan_payload(db, plan), "生成成功")
 
 
 @router.get("/current", summary="获取项目最新训练计划")
@@ -36,4 +45,27 @@ def current(
 ):
     project = get_owned_project(db, current_user.id, project_id)
     plan = get_current_plan(db, project.id)
-    return ok(build_plan_response(plan) if plan is not None else None, "查询成功")
+    return ok(
+        build_plan_payload(db, plan) if plan is not None else None,
+        "查询成功",
+    )
+
+
+@router.post("/checkin", summary="完成一个训练动作")
+def checkin(
+    payload: CheckinRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    project = get_project_for_item(db, current_user.id, payload.item_id)
+    return ok(checkin_item(db, project, payload.item_id), "打卡成功")
+
+
+@router.delete("/checkin", summary="取消一个训练动作打卡")
+def uncheckin(
+    item_id: int = Query(..., gt=0),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    project = get_project_for_item(db, current_user.id, item_id)
+    return ok(remove_checkin(db, project, item_id), "取消打卡成功")

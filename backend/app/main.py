@@ -93,6 +93,7 @@ FIELD_LABELS = {
     "diet_taboo": "饮食忌口",
     "project_id": "项目 ID",
     "week_start": "周起始日期",
+    "item_id": "动作 ID",
     "user_message": "消息内容",
 }
 

@@ -102,3 +102,14 @@ CREATE TABLE IF NOT EXISTS `training_plan_item` (
   CONSTRAINT `fk_training_plan_item_day`
     FOREIGN KEY (`day_id`) REFERENCES `training_plan_day` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='计划动作表';
+
+-- 7. 计划动作打卡表
+CREATE TABLE IF NOT EXISTS `plan_checkin` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT COMMENT '打卡ID',
+  `item_id` BIGINT NOT NULL COMMENT '计划动作ID',
+  `completed_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '完成时间',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_plan_checkin_item` (`item_id`),
+  CONSTRAINT `fk_plan_checkin_item`
+    FOREIGN KEY (`item_id`) REFERENCES `training_plan_item` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='计划动作打卡表';

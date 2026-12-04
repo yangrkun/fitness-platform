@@ -89,6 +89,17 @@ class ChatSendRequest(BaseModel):
 class PlanGenerateRequest(BaseModel):
     project_id: int = Field(..., gt=0)
     week_start: date | None = None
+    force: bool = False
+
+
+class CheckinRequest(BaseModel):
+    item_id: int = Field(..., gt=0)
+
+
+class Progress(BaseModel):
+    completed: int = Field(..., ge=0)
+    total: int = Field(..., ge=0)
+    rate: float = Field(..., ge=0, le=1)
 
 
 class PlanItemPayload(BaseModel):
@@ -197,8 +208,20 @@ class PlanPayload(BaseModel):
         return self
 
 
-def build_plan_response(plan: Any) -> dict[str, Any]:
-    """把 ORM 计划对象组装成接口返回结构。"""
+def build_plan_response(
+    plan: Any,
+    progress: Progress | dict | None = None,
+    completed_item_ids: set[int] | None = None,
+) -> dict[str, Any]:
+    """把 ORM 计划对象组装成接口返回结构，注入完成状态与进度。"""
+
+    if isinstance(progress, Progress):
+        progress_data = progress.model_dump()
+    elif progress is None:
+        progress_data = {"completed": 0, "total": 0, "rate": 0.0}
+    else:
+        progress_data = dict(progress)
+    completed_ids = set(completed_item_ids or ())
 
     days = sorted(plan.days, key=lambda day: day.day_index)
     return {
@@ -207,6 +230,7 @@ def build_plan_response(plan: Any) -> dict[str, Any]:
         "week_label": plan.week_label,
         "goal_snapshot": plan.goal_snapshot,
         "created_at": fmt_dt(plan.created_at),
+        "progress": progress_data,
         "days": [
             {
                 "day_index": day.day_index,
@@ -221,6 +245,7 @@ def build_plan_response(plan: Any) -> dict[str, Any]:
                         "reps": item.reps,
                         "rest_seconds": item.rest_seconds,
                         "note": item.note,
+                        "completed": item.id in completed_ids,
                     }
                     for item in sorted(day.items, key=lambda row: row.sort_order)
                 ],

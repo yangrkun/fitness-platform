@@ -167,3 +167,18 @@ class TrainingPlanItem(Base):
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False)
 
     day: Mapped["TrainingPlanDay"] = relationship(back_populates="items")
+
+
+class PlanCheckin(Base):
+    __tablename__ = "plan_checkin"
+
+    id: Mapped[int] = mapped_column(ID_TYPE, primary_key=True, autoincrement=True)
+    item_id: Mapped[int] = mapped_column(
+        ID_TYPE,
+        ForeignKey("training_plan_item.id", ondelete="CASCADE"),
+        unique=True,
+        nullable=False,
+    )
+    completed_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.now, nullable=False
+    )
