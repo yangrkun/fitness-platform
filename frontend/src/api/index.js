@@ -54,3 +54,15 @@ export function getCurrentPlan(projectId) {
     .get('/plan/current', { params: { project_id: projectId } })
     .then((res) => res.data.data)
 }
+
+export function addCheckin(itemId) {
+  return http
+    .post('/plan/checkin', { item_id: itemId })
+    .then((res) => res.data.data)
+}
+
+export function removeCheckin(itemId) {
+  return http
+    .delete('/plan/checkin', { params: { item_id: itemId } })
+    .then((res) => res.data.data)
+}

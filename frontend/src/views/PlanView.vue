@@ -3,7 +3,13 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import ConfirmDialog from '../components/ConfirmDialog.vue'
-import { generatePlan, getCurrentPlan, getProject } from '../api'
+import {
+  addCheckin,
+  generatePlan,
+  getCurrentPlan,
+  getProject,
+  removeCheckin
+} from '../api'
 import { useToast } from '../composables/useToast'
 
 const route = useRoute()
@@ -16,6 +22,9 @@ const pageLoading = ref(true)
 const loadError = ref('')
 const generating = ref(false)
 const confirmOpen = ref(false)
+const forceConfirmOpen = ref(false)
+const conflictCount = ref(null)
+const pendingIds = ref(new Set())
 
 const projectId = computed(() => Number(route.params.projectId))
 const trainingDays = computed(() =>
@@ -25,6 +34,30 @@ const totalItems = computed(() =>
   plan.value
     ? plan.value.days.reduce((total, day) => total + day.items.length, 0)
     : 0
+)
+const displayProgress = computed(() => {
+  if (!plan.value) return { completed: 0, total: 0, rate: 0 }
+  const progress = plan.value.progress
+  if (
+    progress &&
+    Number.isFinite(progress.completed) &&
+    Number.isFinite(progress.total)
+  ) {
+    return progress
+  }
+  const items = plan.value.days
+    .filter((day) => !day.is_rest)
+    .flatMap((day) => day.items)
+  const completed = items.filter((item) => item.completed).length
+  const total = items.length
+  return {
+    completed,
+    total,
+    rate: total ? Number((completed / total).toFixed(2)) : 0
+  }
+})
+const completionPercent = computed(() =>
+  Math.round((displayProgress.value.rate || 0) * 100)
 )
 
 async function loadPage() {
@@ -51,7 +84,81 @@ function goBack() {
   router.push({ name: 'projects' })
 }
 
-async function generate(weekStart) {
+async function reloadCurrentPlan() {
+  try {
+    plan.value = await getCurrentPlan(projectId.value)
+  } catch (error) {
+    toast.error(error.message || '计划刷新失败，请稍后重试')
+  }
+}
+
+function recalcProgress() {
+  if (!plan.value) return
+  const items = plan.value.days
+    .filter((day) => !day.is_rest)
+    .flatMap((day) => day.items)
+  const completed = items.filter((item) => item.completed).length
+  const total = items.length
+  plan.value.progress = {
+    completed,
+    total,
+    rate: total ? Number((completed / total).toFixed(2)) : 0
+  }
+}
+
+function dayProgress(day) {
+  const total = day.items.length
+  const completed = day.items.filter((item) => item.completed).length
+  return {
+    completed,
+    total,
+    rate: total ? completed / total : 0
+  }
+}
+
+function isPending(itemId) {
+  return pendingIds.value.has(itemId)
+}
+
+async function toggleCheckin(item, event) {
+  if (!plan.value) return
+  if (pendingIds.value.has(item.id)) {
+    if (event?.target) {
+      event.target.checked = Boolean(item.completed)
+    }
+    return
+  }
+
+  const wasCompleted = Boolean(item.completed)
+  item.completed = !wasCompleted
+  recalcProgress()
+  pendingIds.value.add(item.id)
+
+  try {
+    const data = wasCompleted
+      ? await removeCheckin(item.id)
+      : await addCheckin(item.id)
+    if (typeof data?.completed === 'boolean') {
+      item.completed = data.completed
+    }
+    if (data?.progress) {
+      plan.value.progress = data.progress
+    } else {
+      recalcProgress()
+    }
+  } catch (error) {
+    item.completed = wasCompleted
+    recalcProgress()
+    toast.error(error.message || '打卡失败，请稍后重试')
+    if (error.status === 404) {
+      await reloadCurrentPlan()
+    }
+  } finally {
+    pendingIds.value.delete(item.id)
+  }
+}
+
+async function generate(weekStart, force = false) {
   if (generating.value || !project.value) return
 
   generating.value = true
@@ -60,11 +167,23 @@ async function generate(weekStart) {
     if (weekStart) {
       payload.week_start = weekStart
     }
+    if (force) {
+      payload.force = true
+    }
     const hadPlan = Boolean(plan.value)
     const data = await generatePlan(payload)
     plan.value = data
+    conflictCount.value = null
     toast.success(hadPlan ? '训练计划已更新' : '训练计划已生成')
   } catch (error) {
+    if (error.status === 409) {
+      const match = String(error.message || '').match(
+        /本周已有\s*(\d+)\s*条打卡记录/
+      )
+      conflictCount.value = match ? Number(match[1]) : null
+      forceConfirmOpen.value = true
+      return
+    }
     toast.error(error.message || '生成失败，请稍后重试')
   } finally {
     generating.value = false
@@ -82,15 +201,27 @@ function requestRegenerate() {
   confirmOpen.value = true
 }
 
-function confirmRegenerate() {
+async function confirmRegenerate() {
   if (generating.value) return
   confirmOpen.value = false
-  generate(plan.value?.week_start)
+  await generate(plan.value?.week_start, false)
 }
 
 function cancelRegenerate() {
   if (generating.value) return
   confirmOpen.value = false
+}
+
+async function confirmForceRegenerate() {
+  if (generating.value) return
+  forceConfirmOpen.value = false
+  await generate(plan.value?.week_start, true)
+}
+
+function cancelForceRegenerate() {
+  if (generating.value) return
+  forceConfirmOpen.value = false
+  conflictCount.value = null
 }
 </script>
 
@@ -178,6 +309,17 @@ function cancelRegenerate() {
               <h2>{{ plan.week_label }}</h2>
               <p v-if="plan.created_at" class="summary-date">生成于 {{ plan.created_at }}</p>
             </div>
+            <div class="summary-progress">
+              <div class="summary-progress-head">
+                <strong>
+                  本周已完成 {{ displayProgress.completed }}/{{ displayProgress.total }}
+                </strong>
+                <span>{{ completionPercent }}%</span>
+              </div>
+              <div class="progress-track">
+                <i :style="{ width: `${completionPercent}%` }" />
+              </div>
+            </div>
             <div class="summary-stats">
               <div>
                 <strong>{{ trainingDays }}</strong>
@@ -206,19 +348,41 @@ function cancelRegenerate() {
                   <h2>{{ day.day_label }}</h2>
                   <p v-if="!day.is_rest">{{ day.focus }}</p>
                 </div>
-                <span class="day-count">
-                  {{ day.is_rest ? '休息日' : `${day.items.length} 个动作` }}
-                </span>
+                <div v-if="!day.is_rest" class="day-side">
+                  <span class="day-count">{{ day.items.length }} 个动作</span>
+                  <div class="day-progress">
+                    <span>已完成 {{ dayProgress(day).completed }}/{{ dayProgress(day).total }}</span>
+                    <div class="mini-progress">
+                      <i :style="{ width: `${Math.round(dayProgress(day).rate * 100)}%` }" />
+                    </div>
+                  </div>
+                </div>
+                <span v-else class="day-count">休息日</span>
               </header>
 
               <ul v-if="!day.is_rest" class="item-list">
-                <li v-for="item in day.items" :key="item.id" class="item-row">
-                  <div class="item-head">
-                    <strong>{{ item.exercise }}</strong>
-                    <span class="item-volume">{{ item.sets }} 组 × {{ item.reps }}</span>
+                <li
+                  v-for="item in day.items"
+                  :key="item.id"
+                  :class="['item-row', { done: item.completed, pending: isPending(item.id) }]"
+                >
+                  <label class="item-check">
+                    <input
+                      type="checkbox"
+                      :checked="item.completed"
+                      :disabled="isPending(item.id)"
+                      :aria-label="`${item.exercise} 打卡`"
+                      @change="toggleCheckin(item, $event)"
+                    />
+                  </label>
+                  <div class="item-content">
+                    <div class="item-head">
+                      <strong>{{ item.exercise }}</strong>
+                      <span class="item-volume">{{ item.sets }} 组 × {{ item.reps }}</span>
+                    </div>
+                    <div class="item-meta">休息 {{ item.rest_seconds }}s</div>
+                    <p v-if="item.note" class="item-note">{{ item.note }}</p>
                   </div>
-                  <div class="item-meta">休息 {{ item.rest_seconds }}s</div>
-                  <p v-if="item.note" class="item-note">{{ item.note }}</p>
                 </li>
               </ul>
             </article>
@@ -234,6 +398,17 @@ function cancelRegenerate() {
       confirm-text="重新生成"
       @confirm="confirmRegenerate"
       @cancel="cancelRegenerate"
+    />
+
+    <ConfirmDialog
+      :open="forceConfirmOpen"
+      title="本周已有打卡记录"
+      :message="conflictCount
+        ? `本周已有 ${conflictCount} 条打卡记录，继续生成会清除，确定吗？`
+        : '本周已有打卡记录，继续生成会清除，确定吗？'"
+      confirm-text="继续生成"
+      @confirm="confirmForceRegenerate"
+      @cancel="cancelForceRegenerate"
     />
   </div>
 </template>
@@ -448,6 +623,49 @@ function cancelRegenerate() {
   font-size: 12px;
 }
 
+.summary-progress {
+  flex: 1 1 260px;
+  min-width: 210px;
+  max-width: 380px;
+}
+
+.summary-progress-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 7px;
+  color: var(--ink-3);
+  font-size: 12px;
+}
+
+.summary-progress-head strong {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--ink-2);
+}
+
+.summary-progress-head span {
+  color: var(--brand);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.progress-track {
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #e8eee3;
+}
+
+.progress-track i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--brand), #54a877);
+  transition: width 0.22s ease;
+}
+
 .summary-stats {
   display: flex;
   gap: 10px;
@@ -555,6 +773,45 @@ function cancelRegenerate() {
   color: #758278;
 }
 
+.day-side {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.day-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 92px;
+}
+
+.day-progress > span {
+  color: var(--brand);
+  font-size: 10.5px;
+  font-weight: 800;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.mini-progress {
+  width: 92px;
+  height: 5px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #e8eee3;
+}
+
+.mini-progress i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--brand);
+  transition: width 0.22s ease;
+}
+
 .item-list {
   display: flex;
   flex-direction: column;
@@ -565,11 +822,50 @@ function cancelRegenerate() {
 }
 
 .item-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
   min-width: 0;
   padding: 13px 15px;
   border: 1px solid #edf0e9;
   border-radius: 15px;
   background: var(--surface-soft);
+  transition:
+    background-color 0.18s ease,
+    border-color 0.18s ease;
+}
+
+.item-row.done {
+  border-color: #dbe9cf;
+  background: #f6faef;
+}
+
+.item-row.pending {
+  background: #fafcf6;
+}
+
+.item-check {
+  display: flex;
+  flex-shrink: 0;
+  padding-top: 2px;
+}
+
+.item-check input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--brand);
+  cursor: pointer;
+}
+
+.item-check input:disabled {
+  cursor: wait;
+  opacity: 0.55;
+}
+
+.item-content {
+  flex: 1;
+  min-width: 0;
 }
 
 .item-head {
@@ -671,6 +967,12 @@ function cancelRegenerate() {
     font-size: 23px;
   }
 
+  .summary-progress {
+    width: 100%;
+    max-width: none;
+    flex: 1 1 auto;
+  }
+
   .summary-stats {
     width: 100%;
   }
@@ -681,6 +983,15 @@ function cancelRegenerate() {
 
   .day-card {
     padding: 17px 16px;
+  }
+
+  .day-side {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .day-progress > span {
+    text-align: left;
   }
 
   .empty-plan {
