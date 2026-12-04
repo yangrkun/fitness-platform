@@ -222,8 +222,19 @@ function formatReferenceScore(score) {
   return Number.isFinite(value) ? Math.round(value * 100) : 0
 }
 
+function cleanReferenceSnippet(snippet) {
+  return String(snippet || '')
+    .replace(/\r\n/g, '\n')
+    .replace(/^[ \t]*#{1,6}[ \t]*/gm, '')
+    .replace(/^[ \t]*>[ \t]?/gm, '')
+    .replace(/^[ \t]*-[ \t]+/gm, '')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{2,}/g, '\n')
+    .trim()
+}
+
 function snippetPreview(snippet) {
-  const text = String(snippet || '')
+  const text = cleanReferenceSnippet(snippet)
   return text.length > 100 ? `${text.slice(0, 100)}…` : text
 }
 
