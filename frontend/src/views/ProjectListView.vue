@@ -128,6 +128,30 @@ const todayStats = computed(() => {
   }
 })
 const todayPercent = computed(() => Math.round(todayStats.value.rate * 100))
+const todayPlanProgress = computed(() => {
+  if (!todayPlan.value) return { completed: 0, total: 0, rate: 0 }
+  const progress = todayPlan.value.progress
+  if (
+    progress &&
+    Number.isFinite(progress.completed) &&
+    Number.isFinite(progress.total)
+  ) {
+    return progress
+  }
+  const items = todayPlan.value.days
+    .filter((day) => !day.is_rest)
+    .flatMap((day) => day.items)
+  const completed = items.filter((item) => item.completed).length
+  const total = items.length
+  return {
+    completed,
+    total,
+    rate: total ? Number((completed / total).toFixed(2)) : 0
+  }
+})
+const todayPlanPercent = computed(() =>
+  Math.round((todayPlanProgress.value.rate || 0) * 100)
+)
 const weekCells = computed(() => {
   const days = todayPlan.value?.days || []
   return currentWeekDates.map((date, index) => {
@@ -180,10 +204,28 @@ function rememberSelectedProject() {
   rememberProject(selectedProject.value)
 }
 
-function chooseInitialProject() {
+async function resolveInitialProject() {
   const stored = localStorage.getItem(LAST_PROJECT_KEY)
   const matched = projects.value.find((project) => String(project.id) === stored)
-  const chosen = matched || projects.value[0] || null
+  if (matched) {
+    selectedProjectId.value = matched.id
+    return
+  }
+
+  selectedProjectId.value = null
+  let chosen = null
+  for (const project of projects.value.slice(0, 3)) {
+    try {
+      const plan = await getCurrentPlan(project.id, currentWeekStart)
+      if (plan) {
+        chosen = project
+        break
+      }
+    } catch {
+      // 单个项目查询失败不阻断默认选择，继续看下一个候选项。
+    }
+  }
+  chosen = chosen || projects.value[0] || null
   selectedProjectId.value = chosen ? chosen.id : null
   if (chosen) {
     localStorage.setItem(LAST_PROJECT_KEY, String(chosen.id))
@@ -256,6 +298,20 @@ function isTodayPending(itemId) {
   return todayPendingIds.value.has(itemId)
 }
 
+function recalcTodayPlanProgress() {
+  if (!todayPlan.value) return
+  const items = todayPlan.value.days
+    .filter((day) => !day.is_rest)
+    .flatMap((day) => day.items)
+  const completed = items.filter((item) => item.completed).length
+  const total = items.length
+  todayPlan.value.progress = {
+    completed,
+    total,
+    rate: total ? Number((completed / total).toFixed(2)) : 0
+  }
+}
+
 async function toggleTodayItem(item, event) {
   if (!todayPlan.value) return
   if (todayPendingIds.value.has(item.id)) {
@@ -267,6 +323,7 @@ async function toggleTodayItem(item, event) {
 
   const wasCompleted = Boolean(item.completed)
   item.completed = !wasCompleted
+  recalcTodayPlanProgress()
   todayPendingIds.value.add(item.id)
 
   try {
@@ -278,9 +335,12 @@ async function toggleTodayItem(item, event) {
     }
     if (data?.progress) {
       todayPlan.value.progress = data.progress
+    } else {
+      recalcTodayPlanProgress()
     }
   } catch (error) {
     item.completed = wasCompleted
+    recalcTodayPlanProgress()
     toast.error(error.message || '打卡失败，请稍后重试')
     if (error.status === 404) {
       await loadTodayPlan()
@@ -292,9 +352,10 @@ async function toggleTodayItem(item, event) {
 
 async function loadProjects() {
   loading.value = true
+  todayLoading.value = true
   try {
     projects.value = await listProjects()
-    chooseInitialProject()
+    await resolveInitialProject()
   } catch (error) {
     toast.error(error.message)
   } finally {
@@ -487,6 +548,10 @@ function logout() {
               </div>
               <div class="today-progress-track">
                 <i :style="{ width: `${todayPercent}%` }" />
+              </div>
+              <div class="today-week-progress">
+                <span>本周 {{ todayPlanProgress.completed }}/{{ todayPlanProgress.total }}</span>
+                <span>{{ todayPlanPercent }}%</span>
               </div>
               <ul class="today-item-list">
                 <li
@@ -949,6 +1014,26 @@ function logout() {
   border-radius: inherit;
   background: linear-gradient(90deg, var(--brand), #54a877);
   transition: width 0.22s ease;
+}
+
+.today-week-progress {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 6px;
+  color: #758b85;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.today-week-progress span:first-child {
+  font-weight: 700;
+}
+
+.today-week-progress span:last-child {
+  color: var(--brand);
+  font-weight: 800;
 }
 
 .today-item-list {
