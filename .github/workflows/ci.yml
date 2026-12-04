@@ -56,11 +56,33 @@ jobs:
     name: Docker images
     runs-on: ubuntu-latest
     needs: [backend, frontend]
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build backend image
-        run: docker build -t fitness-backend:ci ./backend
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build frontend image
-        run: docker build -t fitness-frontend:ci ./frontend
+      - name: Build and push backend image
+        run: |
+          docker build \
+            -t "ghcr.io/yangrkun/fitness-platform-backend:latest" \
+            -t "ghcr.io/yangrkun/fitness-platform-backend:${GITHUB_SHA}" \
+            ./backend
+          docker push "ghcr.io/yangrkun/fitness-platform-backend:latest"
+          docker push "ghcr.io/yangrkun/fitness-platform-backend:${GITHUB_SHA}"
+
+      - name: Build and push frontend image
+        run: |
+          docker build \
+            -t "ghcr.io/yangrkun/fitness-platform-frontend:latest" \
+            -t "ghcr.io/yangrkun/fitness-platform-frontend:${GITHUB_SHA}" \
+            ./frontend
+          docker push "ghcr.io/yangrkun/fitness-platform-frontend:latest"
+          docker push "ghcr.io/yangrkun/fitness-platform-frontend:${GITHUB_SHA}"
