@@ -121,6 +121,62 @@ def retrieve(query: str, top_k: int | None = None) -> list[str]:
         raise RAGError(str(exc)) from exc
 
 
+def retrieve_with_evidence(
+    query: str,
+    top_k: int | None = None,
+) -> list[dict]:
+    """检索知识片段，并返回 source / snippet / score 证据。"""
+
+    query = (query or "").strip()
+    if not query:
+        return []
+
+    try:
+        collection = get_collection()
+        total = collection.count()
+        if total == 0:
+            logger.warning("知识库为空，请先执行：python -m scripts.init_rag")
+            return []
+
+        n_results = max(1, min(top_k or settings.rag_top_k, total))
+        query_vector = embed_texts([query])[0]
+        result = collection.query(
+            query_embeddings=[query_vector],
+            n_results=n_results,
+            include=["documents", "metadatas", "distances"],
+        )
+        documents = (result.get("documents") or [[]])[0]
+        metadatas = (result.get("metadatas") or [[]])[0]
+        distances = (result.get("distances") or [[]])[0]
+
+        evidence: list[dict] = []
+        for index, document in enumerate(documents):
+            if not document:
+                continue
+            metadata = metadatas[index] if index < len(metadatas) else None
+            source = "unknown"
+            if isinstance(metadata, dict) and metadata.get("source"):
+                source = str(metadata["source"])
+            distance = distances[index] if index < len(distances) else None
+            try:
+                score = round(1 / (1 + float(distance)), 4)
+            except (TypeError, ValueError):
+                score = 0.0
+            evidence.append(
+                {
+                    "source": source,
+                    "snippet": document,
+                    "score": score,
+                }
+            )
+        return evidence
+    except RAGError:
+        raise
+    except Exception as exc:
+        logger.exception("RAG 证据检索失败")
+        raise RAGError(str(exc)) from exc
+
+
 def _split_markdown(text: str, max_chars: int = CHUNK_SIZE) -> list[str]:
     sections: list[tuple[str, str]] = []
     heading = ""

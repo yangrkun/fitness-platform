@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS `chat_history` (
   `project_id` BIGINT NOT NULL COMMENT '所属健身项目ID',
   `role` VARCHAR(20) NOT NULL COMMENT '角色：user / assistant',
   `content` TEXT NOT NULL COMMENT '消息内容',
+  `references_json` TEXT NULL COMMENT 'RAG 证据 JSON',
   `create_time` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   PRIMARY KEY (`id`),
   KEY `idx_chat_history_project` (`project_id`),

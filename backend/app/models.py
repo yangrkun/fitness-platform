@@ -81,6 +81,7 @@ class ChatHistory(Base):
     )
     role: Mapped[str] = mapped_column(String(20), nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
+    references_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     create_time: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, nullable=False)
 
     project: Mapped["FitnessProject"] = relationship(back_populates="chats")

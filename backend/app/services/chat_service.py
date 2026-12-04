@@ -11,7 +11,7 @@ from ..database import SessionLocal
 from ..errors import AppError, LLMError, LLMStreamError, RAGError
 from ..models import ChatHistory, FitnessProject
 from .llm_client import chat_completion, stream_chat
-from .rag import retrieve
+from .rag import retrieve_with_evidence
 
 logger = logging.getLogger(__name__)
 
@@ -193,7 +193,7 @@ def send_chat_message(
     db: Session,
     project: FitnessProject,
     user_message: str,
-) -> str:
+) -> tuple[str, list[dict]]:
     """严格按接口文档顺序执行：读 prompt → 读历史 → RAG → 组装 → 调模型 → 双写记录。"""
 
     # ① 读取当前项目的 system_prompt
@@ -209,10 +209,11 @@ def send_chat_message(
 
     # ③ RAG 检索公共健身知识库
     try:
-        snippets = retrieve(user_message)
+        references = retrieve_with_evidence(user_message)
     except RAGError as exc:
         logger.error("RAG 检索失败：%s", exc)
         raise AppError(500, "RAG 检索失败，请检查后端向量库与 Embedding 配置") from exc
+    snippets = [item["snippet"] for item in references]
 
     # ④ 组装 system_prompt + 历史对话 + RAG 片段 + 新消息
     messages: list[dict[str, str]] = [
@@ -247,10 +248,17 @@ def send_chat_message(
 
     # 大模型成功后，用户消息与 AI 回复一起落库。
     db.add(ChatHistory(project_id=project.id, role="user", content=user_message))
-    db.add(ChatHistory(project_id=project.id, role="assistant", content=ai_content))
+    db.add(
+        ChatHistory(
+            project_id=project.id,
+            role="assistant",
+            content=ai_content,
+            references_json=json.dumps(references, ensure_ascii=False),
+        )
+    )
     db.commit()
 
-    return ai_content
+    return ai_content, references
 
 
 def ensure_llm_configured() -> None:
@@ -263,7 +271,7 @@ def prepare_stream_messages(
     db: Session,
     project: FitnessProject,
     user_message: str,
-) -> list[dict[str, str]]:
+) -> tuple[list[dict[str, str]], list[dict]]:
     """在关闭请求级 Session 前完成上下文组装，只返回纯数据。"""
 
     system_prompt = project.system_prompt
@@ -276,10 +284,11 @@ def prepare_stream_messages(
     )
 
     try:
-        snippets = retrieve(user_message)
+        references = retrieve_with_evidence(user_message)
     except RAGError as exc:
         logger.error("RAG 检索失败：%s", exc)
         raise AppError(500, "RAG 检索失败，请检查后端向量库与 Embedding 配置") from exc
+    snippets = [item["snippet"] for item in references]
 
     messages: list[dict[str, str]] = [
         {"role": "system", "content": system_prompt}
@@ -302,20 +311,28 @@ def prepare_stream_messages(
         f"{rag_block}{RAG_SUFFIX}{user_message}" if rag_block else user_message
     )
     messages.append({"role": "user", "content": final_user_content})
-    return messages
+    return messages, references
 
 
 def persist_stream_exchange(
     project_id: int,
     user_message: str,
     ai_content: str,
+    references: list[dict],
 ) -> None:
     """流式成功后，用独立短 Session 在同一事务写入 user 和 assistant。"""
 
     db = SessionLocal()
     try:
         db.add(ChatHistory(project_id=project_id, role="user", content=user_message))
-        db.add(ChatHistory(project_id=project_id, role="assistant", content=ai_content))
+        db.add(
+            ChatHistory(
+                project_id=project_id,
+                role="assistant",
+                content=ai_content,
+                references_json=json.dumps(references, ensure_ascii=False),
+            )
+        )
         db.commit()
     except Exception:
         db.rollback()
@@ -335,6 +352,7 @@ async def stream_chat_events(
     messages: list[dict[str, str]],
     project_id: int,
     user_message: str,
+    references: list[dict],
 ):
     """流式生成 SSE 帧；成功提交数据库后才发送 done。"""
 
@@ -370,6 +388,7 @@ async def stream_chat_events(
             project_id,
             user_message,
             ai_content,
+            references,
         )
     except asyncio.CancelledError:
         raise
@@ -380,4 +399,6 @@ async def stream_chat_events(
         )
         return
 
-    yield _sse_frame({"type": "done", "ai_content": ai_content})
+    yield _sse_frame(
+        {"type": "done", "ai_content": ai_content, "references": references}
+    )

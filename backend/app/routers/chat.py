@@ -1,3 +1,5 @@
+import json
+
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
@@ -19,6 +21,16 @@ from ..utils import fmt_dt
 router = APIRouter(prefix="/api/chat", tags=["AI 对话"])
 
 
+def _parse_references(raw: str | None) -> list[dict]:
+    if not raw:
+        return []
+    try:
+        value = json.loads(raw)
+    except (TypeError, ValueError):
+        return []
+    return value if isinstance(value, list) else []
+
+
 @router.get("/history", summary="获取项目对话历史")
 def get_history(
     project_id: int = Query(..., gt=0),
@@ -37,6 +49,7 @@ def get_history(
             "id": message.id,
             "role": message.role,
             "content": message.content,
+            "references": _parse_references(message.references_json),
             "create_time": fmt_dt(message.create_time),
         }
         for message in messages
@@ -53,11 +66,18 @@ def send_message(
     project = get_owned_project(db, current_user.id, payload.project_id)
 
     if not payload.stream:
-        ai_content = send_chat_message(db, project, payload.user_message)
-        return ok({"ai_content": ai_content}, "请求成功")
+        ai_content, references = send_chat_message(
+            db, project, payload.user_message
+        )
+        return ok(
+            {"ai_content": ai_content, "references": references},
+            "请求成功",
+        )
 
     ensure_llm_configured()
-    messages = prepare_stream_messages(db, project, payload.user_message)
+    messages, references = prepare_stream_messages(
+        db, project, payload.user_message
+    )
     project_id = project.id
     user_message = payload.user_message
 
@@ -65,7 +85,7 @@ def send_message(
     db.close()
 
     return StreamingResponse(
-        stream_chat_events(messages, project_id, user_message),
+        stream_chat_events(messages, project_id, user_message, references),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",
