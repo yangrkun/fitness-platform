@@ -35,10 +35,13 @@ export function deleteProject(projectId) {
   return http.delete(`/fitness-project/${projectId}`).then((res) => res.data.data)
 }
 
-export function getChatHistory(projectId) {
-  return http
-    .get('/chat/history', { params: { project_id: projectId } })
-    .then((res) => res.data.data)
+// 分页拉取：不传 beforeId 取最新一页，传 beforeId 继续往更早翻。
+export function getChatHistory(projectId, { beforeId = null, limit = 50 } = {}) {
+  const params = { project_id: projectId, limit }
+  if (beforeId) {
+    params.before_id = beforeId
+  }
+  return http.get('/chat/history', { params }).then((res) => res.data.data)
 }
 
 export function sendChatMessage(payload) {

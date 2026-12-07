@@ -388,7 +388,7 @@ python -m scripts.eval_rag --top-k 4     # 只跑重排模式
 | 6 | GET | `/api/fitness-project/{id}` | 是 | 项目详情 |
 | 7 | PUT | `/api/fitness-project/{id}` | 是 | 修改项目 |
 | 8 | DELETE | `/api/fitness-project/{id}` | 是 | 删除项目 |
-| 9 | GET | `/api/chat/history` | 是 | 对话历史 + references |
+| 9 | GET | `/api/chat/history` | 是 | 对话历史（`limit`/`before_id` 分页） |
 | 10 | POST | `/api/chat/send` | 是 | 非流式 / `stream=true` 流式 |
 | 11 | POST | `/api/plan/generate` | 是 | 生成/覆盖周计划 |
 | 12 | GET | `/api/plan/current` | 是 | 最新计划或指定 `week_start` |
@@ -397,6 +397,26 @@ python -m scripts.eval_rag --top-k 4     # 只跑重排模式
 | — | GET | `/api/health` | 否 | 健康检查 |
 
 ### 6.2 聊天
+
+历史分页（`limit` 取 1–200，默认 50；`before_id` 传当前最旧一条的 id 就继续往更早翻）：
+
+```text
+GET /api/chat/history?project_id=8&limit=50
+GET /api/chat/history?project_id=8&limit=50&before_id=214
+```
+
+```json
+{
+  "code": 200,
+  "msg": "查询成功",
+  "data": {
+    "items": [ { "id": 215, "role": "user", "content": "...", "references": [], "create_time": "2026-12-07 10:31:00" } ],
+    "has_more": true
+  }
+}
+```
+
+服务端倒序取"最新的一页"再翻转成正序返回，前端直接插到列表尾部；往上翻时插到头部并把 `scrollTop` 补回，视野不跳。这样长对话不必一次把几百条全量渲染出来。
 
 非流式：
 

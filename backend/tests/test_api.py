@@ -455,9 +455,54 @@ def test_chat_history_returns_messages_in_order(client, auth_headers, session_fa
 
     response = client.get(f"/api/chat/history?project_id={project_id}", headers=auth_headers)
 
-    contents = [row["content"] for row in response.json()["data"]]
+    body = response.json()["data"]
+    contents = [row["content"] for row in body["items"]]
     assert response.status_code == 200
     # 第一条是建项目时自动写入的欢迎语（会补上免责声明），后面才是造的两条
     assert contents[0].startswith("你好，我是你的 AI 教练。")
     assert "仅作参考" in contents[0]
     assert contents[1:] == ["第一句", "第二句"]
+    assert body["has_more"] is False
+
+
+def test_chat_history_pages_backwards(client, auth_headers, session_factory):
+    project_id = _create_project(client, auth_headers)
+    db = session_factory()
+    try:
+        for index in range(5):
+            db.add(ChatHistory(project_id=project_id, role="user", content=f"第{index}条"))
+        db.commit()
+    finally:
+        db.close()
+
+    first = client.get(
+        f"/api/chat/history?project_id={project_id}&limit=2", headers=auth_headers
+    ).json()["data"]
+    assert [row["content"] for row in first["items"]] == ["第3条", "第4条"]
+    assert first["has_more"] is True
+
+    oldest_id = first["items"][0]["id"]
+    second = client.get(
+        f"/api/chat/history?project_id={project_id}&limit=2&before_id={oldest_id}",
+        headers=auth_headers,
+    ).json()["data"]
+    assert [row["content"] for row in second["items"]] == ["第1条", "第2条"]
+    assert second["has_more"] is True
+
+    oldest_id = second["items"][0]["id"]
+    third = client.get(
+        f"/api/chat/history?project_id={project_id}&limit=2&before_id={oldest_id}",
+        headers=auth_headers,
+    ).json()["data"]
+    assert len(third["items"]) == 2  # 欢迎语 + 第0条
+    assert third["has_more"] is False
+
+
+def test_chat_history_rejects_bad_limit(client, auth_headers):
+    project_id = _create_project(client, auth_headers)
+
+    response = client.get(
+        f"/api/chat/history?project_id={project_id}&limit=500", headers=auth_headers
+    )
+
+    assert response.status_code == 400

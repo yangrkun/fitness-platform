@@ -21,6 +21,8 @@ const project = ref(null)
 const messages = ref([])
 const pending = ref(null)
 const loadingHistory = ref(true)
+const loadingMore = ref(false)
+const hasMoreHistory = ref(false)
 const historyError = ref('')
 const sending = ref(false)
 const input = ref('')
@@ -84,6 +86,14 @@ async function scrollToBottom() {
   scrollNow()
 }
 
+function normalizeMessage(message) {
+  return {
+    ...message,
+    references: Array.isArray(message.references) ? message.references : [],
+    referencesOpen: false
+  }
+}
+
 async function loadAll() {
   loadingHistory.value = true
   historyError.value = ''
@@ -93,11 +103,8 @@ async function loadAll() {
       getChatHistory(projectId.value)
     ])
     project.value = detail
-    messages.value = history.map((message) => ({
-      ...message,
-      references: Array.isArray(message.references) ? message.references : [],
-      referencesOpen: false
-    }))
+    messages.value = history.items.map(normalizeMessage)
+    hasMoreHistory.value = history.has_more
   } catch (error) {
     historyError.value = error.message
     if (error.message.includes('项目不存在') || error.message.includes('无权')) {
@@ -111,6 +118,39 @@ async function loadAll() {
   // 等消息真正渲染后再滚到底部，避免只滚到骨架屏高度。
   if (!historyError.value) {
     await scrollToBottom()
+  }
+}
+
+// 继续往更早翻页；插到列表前面后要把滚动位置补回去，否则视野会跳。
+async function loadOlder() {
+  if (loadingMore.value || !hasMoreHistory.value) return
+
+  const oldest = messages.value.find((message) => typeof message.id === 'number')
+  if (!oldest) {
+    hasMoreHistory.value = false
+    return
+  }
+
+  const element = scrollEl.value
+  const prevHeight = element ? element.scrollHeight : 0
+  const prevTop = element ? element.scrollTop : 0
+
+  loadingMore.value = true
+  try {
+    const page = await getChatHistory(projectId.value, { beforeId: oldest.id })
+    const older = page.items.map(normalizeMessage)
+    if (older.length) {
+      messages.value = [...older, ...messages.value]
+    }
+    hasMoreHistory.value = page.has_more
+  } catch (error) {
+    toast.error(error.message || '加载更早的消息失败')
+  } finally {
+    loadingMore.value = false
+    await nextTick()
+    if (element) {
+      element.scrollTop = element.scrollHeight - prevHeight + prevTop
+    }
   }
 }
 
@@ -566,6 +606,17 @@ function goBack() {
             </div>
 
             <template v-else>
+              <div v-if="hasMoreHistory" class="load-more">
+                <button
+                  class="btn btn-ghost btn-sm"
+                  type="button"
+                  :disabled="loadingMore"
+                  @click="loadOlder"
+                >
+                  {{ loadingMore ? '加载中…' : '加载更早的消息' }}
+                </button>
+              </div>
+
               <div
                 v-for="message in messages"
                 :key="message.id"
@@ -1014,6 +1065,24 @@ function goBack() {
 .safety-banner strong {
   margin-right: 6px;
   color: #5d6b2d;
+}
+
+.load-more {
+  display: flex;
+  justify-content: center;
+  padding: 2px 0 4px;
+}
+
+.load-more button {
+  border: 1px solid var(--line);
+  background: #ffffff;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.load-more button:hover:not(:disabled) {
+  border-color: rgba(23, 105, 74, 0.28);
+  color: var(--brand-deep);
 }
 
 .history-skeleton {

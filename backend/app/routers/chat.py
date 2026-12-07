@@ -31,19 +31,25 @@ def _parse_references(raw: str | None) -> list[dict]:
     return value if isinstance(value, list) else []
 
 
-@router.get("/history", summary="获取项目对话历史")
+@router.get("/history", summary="获取项目对话历史（按 id 倒序分页，返回时正序）")
 def get_history(
     project_id: int = Query(..., gt=0),
+    limit: int = Query(default=50, ge=1, le=200),
+    before_id: int | None = Query(default=None, gt=0),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     project = get_owned_project(db, current_user.id, project_id)
-    messages = (
-        db.query(ChatHistory)
-        .filter(ChatHistory.project_id == project.id)
-        .order_by(ChatHistory.id.asc())
-        .all()
-    )
+
+    # 倒序取"最新的一页"，再翻转成时间正序返回，前端直接追加即可。
+    query = db.query(ChatHistory).filter(ChatHistory.project_id == project.id)
+    if before_id is not None:
+        query = query.filter(ChatHistory.id < before_id)
+    rows = query.order_by(ChatHistory.id.desc()).limit(limit + 1).all()
+
+    has_more = len(rows) > limit
+    page = list(reversed(rows[:limit]))
+
     data = [
         {
             "id": message.id,
@@ -52,9 +58,9 @@ def get_history(
             "references": _parse_references(message.references_json),
             "create_time": fmt_dt(message.create_time),
         }
-        for message in messages
+        for message in page
     ]
-    return ok(data, "查询成功")
+    return ok({"items": data, "has_more": has_more}, "查询成功")
 
 
 @router.post("/send", summary="发送消息（RAG + LLM）")
