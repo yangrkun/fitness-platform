@@ -14,7 +14,7 @@ AI 对话链路为 **RAG 健身知识库检索 + 外部 LLM**，并支持流式�
 - 一个用户创建多个健身项目
 - 项目增删改查；创建 / 修改时自动重新拼接 `system_prompt`
 - 新建项目自动调用 LLM 生成欢迎语（失败时写入兜底文案）
-- 聊天链路严格按：读项目 `system_prompt` → 读该项目全部历史 → RAG 证据检索 → 组装上下文 → LLM → 落库
+- 聊天链路严格按：读项目 `system_prompt` → 读该项目历史并按 token 预算裁剪 → RAG 证据检索 → 组装上下文 → LLM → 落库
 - 非流式与 SSE 流式对话；回复包含免责声明
 - RAG 证据透出：`source / snippet / score`，并持久化到 `chat_history.references_json`
 - 结构化周训练计划：7 天、训练/休息日、动作清单、严格 JSON 校验、失败重试一次
@@ -180,6 +180,8 @@ VITE_DEV_API_TARGET=http://127.0.0.1:8001 npm run dev
 | `RAG_RERANK_ENABLED` | 否 | 是否启用 LLM 重排，默认 `true` |
 | `RAG_RERANK_MAX_CHARS` | 否 | 送进重排的每段候选字数上限，默认 200 |
 | `RAG_AUTO_SEED` | 否 | 启动自动灌库，默认 `true` |
+| `CONTEXT_MAX_TOKENS` | 否 | 单次请求历史上下文的 token 预算，默认 3000 |
+| `CONTEXT_KEEP_RECENT` | 否 | 无条件保留的最近消息条数，默认 10 |
 | `CORS_ORIGINS` | 否 | 逗号分隔 |
 
 根目录 `.env` 仅供 Compose 使用；LLM / Embedding / JWT 密钥统一放 `backend/.env`，不要提交 Git。
@@ -390,6 +392,16 @@ data: {"type":"error","code":500,"msg":"错误描述"}
 - 流式成功才落库；失败或中止不写记录。
 - 流前错误仍返回普通 JSON；流中错误以 `error` 帧返回。
 
+**上下文预算**：非流式与流式共用同一套裁剪逻辑，`build_history_messages()` 按
+`CONTEXT_MAX_TOKENS` 估算 token 并保留最近 `CONTEXT_KEEP_RECENT` 条，
+超出预算时从最旧的对话开始丢弃，并在 system_prompt 末尾追加一行省略提示；
+数据库中的历史记录本身不删除，裁剪只作用于单次请求的上下文。
+
+```text
+token 估算：中文 1 字 ≈ 1 token，其余 4 字符 ≈ 1 token（偏保守的上界估计）
+裁剪顺序：最近 10 条无条件保留 → 在预算内继续向前填充 → 更早的丢弃
+```
+
 ### 6.3 训练计划
 
 `POST /api/plan/generate`：
@@ -512,7 +524,7 @@ cd frontend && npm run build
 
 1. **无迁移框架**：`create_all` 只建缺失的表，不会给已有表加列；`chat_history.references_json` 必须手动 ALTER。
 2. **Chroma 全局句柄**：`init_rag --reset` 后必须重启后端，运行中的进程不会自动换集合。
-3. **对话上下文未截断**：每次聊天都会带入该项目全部历史，长对话可能超出上下文。
+3. **对话上下文已做预算裁剪**：按 token 预算保留最近对话，更早的消息直接丢弃并在 system_prompt 中提示，未实现 LLM 摘要压缩。
 4. **时间口径**：`week_start` 默认取后端服务器本地日期；前端“今日”取浏览器本地日期。部署时需保证二者时区一致。
 5. **前端最近项目记忆不覆盖直接 URL**：`fitness_last_project_id` 在项目列表的正常入口和项目下拉切换时写入；直接输入 `/project/:id/chat` 不会更新。
 6. **RAG 阈值**：当前域内与域外分数重叠，未设置硬过滤阈值；references 仅作展示和辅助判断。

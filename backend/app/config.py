@@ -41,6 +41,10 @@ class Settings(BaseSettings):
 
     chroma_persist_dir: str = "./data/chroma"
     chroma_collection: str = "fitness_knowledge"
+
+    # 对话上下文预算：超出后从最旧的历史开始丢弃，最近 N 条无条件保留。
+    context_max_tokens: int = 3000
+    context_keep_recent: int = 10
     rag_top_k: int = 4
     # 两阶段检索：先按向量召回更多候选（recall_k），再用 LLM 重排取回 top_k。
     rag_recall_k: int = 10

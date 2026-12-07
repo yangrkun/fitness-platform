@@ -45,6 +45,74 @@ RAG_SUFFIX = """
 【用户问题】
 """
 
+CONTEXT_OMIT_NOTICE = (
+    "（提示：更早的 {count} 条历史对话因上下文长度限制已省略；"
+    "如需回顾，请引导用户简要复述关键信息。）"
+)
+
+_CJK_RE = re.compile(r"[\u4e00-\u9fff]")
+
+
+def estimate_tokens(text: str) -> int:
+    """粗略估算 token 数：中文按 1 字 1 token，其余按 4 字符 1 token。"""
+
+    content = text or ""
+    chinese = len(_CJK_RE.findall(content))
+    others = len(content) - chinese
+    return chinese + others // 4 + 1
+
+
+def build_history_messages(
+    history: list,
+    budget: int | None = None,
+    keep_recent: int | None = None,
+) -> tuple[list[dict[str, str]], int]:
+    """把历史对话裁剪到 token 预算内。
+
+    规则：最近 keep_recent 条无条件保留；再在预算内从新到旧尽量多保留；
+    更早的消息丢弃，并返回丢弃条数用于在 system_prompt 里提示。
+    """
+
+    normalized: list[dict[str, str]] = []
+    for item in history:
+        if item.role not in ("user", "assistant") or not item.content:
+            continue
+        normalized.append(
+            {
+                "role": item.role,
+                "content": (
+                    strip_disclaimer_blocks(item.content)
+                    if item.role == "assistant"
+                    else item.content
+                ),
+            }
+        )
+
+    total = len(normalized)
+    if total == 0:
+        return [], 0
+
+    limit = settings.context_max_tokens if budget is None else budget
+    recent = settings.context_keep_recent if keep_recent is None else keep_recent
+    recent = max(0, min(recent, total))
+
+    start = total - recent
+    used = sum(estimate_tokens(item["content"]) for item in normalized[start:])
+    while start > 0:
+        cost = estimate_tokens(normalized[start - 1]["content"])
+        if used + cost > limit and start < total:
+            break
+        start -= 1
+        used += cost
+
+    return normalized[start:], start
+
+
+def _messages_prefix(system_prompt: str, omitted: int) -> list[dict[str, str]]:
+    if omitted > 0:
+        system_prompt = f"{system_prompt}\n\n{CONTEXT_OMIT_NOTICE.format(count=omitted)}"
+    return [{"role": "system", "content": system_prompt}]
+
 
 _DISCLAIMER_REFERENCE_HINTS = ("参考", "仅供")
 _DISCLAIMER_MEDICAL_HINTS = ("医生", "医师", "营养师", "营养", "就医", "医院")
@@ -199,7 +267,7 @@ def send_chat_message(
     # ① 读取当前项目的 system_prompt
     system_prompt = project.system_prompt
 
-    # ② 读取该项目全部历史对话
+    # ② 读取该项目历史对话（后续按 token 预算裁剪）
     history = (
         db.query(ChatHistory)
         .filter(ChatHistory.project_id == project.id)
@@ -215,22 +283,12 @@ def send_chat_message(
         raise AppError(500, "RAG 检索失败，请检查后端向量库与 Embedding 配置") from exc
     snippets = [item["snippet"] for item in references]
 
-    # ④ 组装 system_prompt + 历史对话 + RAG 片段 + 新消息
-    messages: list[dict[str, str]] = [
-        {"role": "system", "content": system_prompt}
-    ]
-    messages.extend(
-        {
-            "role": item.role,
-            "content": (
-                strip_disclaimer_blocks(item.content)
-                if item.role == "assistant"
-                else item.content
-            ),
-        }
-        for item in history
-        if item.role in ("user", "assistant")
-    )
+    # ④ 组装 system_prompt + 裁剪后的历史对话 + RAG 片段 + 新消息
+    history_messages, omitted = build_history_messages(history)
+    if omitted:
+        logger.info("上下文裁剪：省略 %s 条历史消息", omitted)
+    messages: list[dict[str, str]] = _messages_prefix(system_prompt, omitted)
+    messages.extend(history_messages)
 
     rag_block = _build_rag_block(snippets)
     final_user_content = (
@@ -290,21 +348,11 @@ def prepare_stream_messages(
         raise AppError(500, "RAG 检索失败，请检查后端向量库与 Embedding 配置") from exc
     snippets = [item["snippet"] for item in references]
 
-    messages: list[dict[str, str]] = [
-        {"role": "system", "content": system_prompt}
-    ]
-    messages.extend(
-        {
-            "role": item.role,
-            "content": (
-                strip_disclaimer_blocks(item.content)
-                if item.role == "assistant"
-                else item.content
-            ),
-        }
-        for item in history
-        if item.role in ("user", "assistant")
-    )
+    history_messages, omitted = build_history_messages(history)
+    if omitted:
+        logger.info("上下文裁剪：省略 %s 条历史消息", omitted)
+    messages: list[dict[str, str]] = _messages_prefix(system_prompt, omitted)
+    messages.extend(history_messages)
 
     rag_block = _build_rag_block(snippets)
     final_user_content = (
