@@ -519,6 +519,19 @@ input[type="number"] {
   border-top: 1px solid var(--line);
 }
 
+/* 窄屏表格：列多时压缩字号与内边距，保证不撑破气泡 */
+@media (max-width: 640px) {
+  .markdown table {
+    font-size: 11px;
+  }
+
+  .markdown th,
+  .markdown td {
+    padding: 6px 4px;
+    line-height: 1.45;
+  }
+}
+
 /* ---------- Scrollbar ---------- */
 ::-webkit-scrollbar {
   width: 9px;

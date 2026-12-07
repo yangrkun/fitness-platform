@@ -676,7 +676,7 @@ function goBack() {
               v-model="input"
               rows="1"
               maxlength="4000"
-              :placeholder="project ? '描述你的目标，例如：帮我安排本周的训练…' : '项目加载中…'"
+              :placeholder="project ? '说说你的目标，例如：本周想怎么练' : '项目加载中…'"
               :disabled="!project"
               @keydown="onKeydown"
             />
@@ -972,6 +972,7 @@ function goBack() {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overflow-x: hidden;
   padding: 26px 28px 8px;
 }
 
@@ -1573,11 +1574,29 @@ function goBack() {
 
   .quick-actions {
     gap: 6px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .quick-actions::-webkit-scrollbar {
+    display: none;
   }
 
   .quick-actions button {
+    flex: 0 0 auto;
     padding: 7px 11px;
     font-size: 11px;
+    white-space: nowrap;
+  }
+
+  .composer-wrap {
+    padding: 8px 12px 12px;
+  }
+
+  .composer textarea {
+    min-height: 44px;
   }
 
   .stop-btn {
