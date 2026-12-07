@@ -183,3 +183,24 @@ class PlanCheckin(Base):
     completed_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.now, nullable=False
     )
+
+
+class LlmCallLog(Base):
+    """每次大模型调用的耗时与 token 用量，用于成本与性能统计。"""
+
+    __tablename__ = "llm_call_log"
+
+    id: Mapped[int] = mapped_column(ID_TYPE, primary_key=True, autoincrement=True)
+    scene: Mapped[str] = mapped_column(String(20), nullable=False)
+    model: Mapped[str] = mapped_column(String(60), default="", nullable=False)
+    prompt_tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    completion_tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    total_tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    duration_ms: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    success: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    # True 表示厂商没返回 usage，token 是本地估算值
+    estimated: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    project_id: Mapped[int | None] = mapped_column(ID_TYPE, nullable=True, index=True)
+    create_time: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.now, nullable=False
+    )

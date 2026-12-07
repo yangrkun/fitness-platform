@@ -2,6 +2,7 @@ import asyncio
 import json
 import logging
 import re
+import time
 
 from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
@@ -9,7 +10,9 @@ from sqlalchemy.orm import Session
 from ..config import settings
 from ..database import SessionLocal
 from ..errors import AppError, LLMError, LLMStreamError, RAGError
+from ..metrics import record_llm_call
 from ..models import ChatHistory, FitnessProject
+from ..utils import estimate_tokens as _estimate_tokens
 from .llm_client import chat_completion, stream_chat
 from .rag import retrieve_with_evidence
 
@@ -54,12 +57,9 @@ _CJK_RE = re.compile(r"[\u4e00-\u9fff]")
 
 
 def estimate_tokens(text: str) -> int:
-    """粗略估算 token 数：中文按 1 字 1 token，其余按 4 字符 1 token。"""
+    """兼容旧引用：真正的实现在 app.utils，这里只是转出。"""
 
-    content = text or ""
-    chinese = len(_CJK_RE.findall(content))
-    others = len(content) - chinese
-    return chinese + others // 4 + 1
+    return _estimate_tokens(text)
 
 
 def build_history_messages(
@@ -241,7 +241,9 @@ def build_welcome_message(project: FitnessProject) -> str:
         },
     ]
     try:
-        content = chat_completion(messages, temperature=0.7)
+        content = chat_completion(
+            messages, temperature=0.7, scene="welcome", project_id=project.id
+        )
     except Exception as exc:  # noqa: BLE001 - 欢迎语失败不能阻断建项目
         logger.warning("欢迎语生成失败，使用兜底文案：%s", exc)
         content = FALLBACK_WELCOME.format(project_name=project.project_name)
@@ -297,7 +299,7 @@ def send_chat_message(
     messages.append({"role": "user", "content": final_user_content})
 
     try:
-        ai_content = chat_completion(messages)
+        ai_content = chat_completion(messages, scene="chat", project_id=project.id)
     except LLMError as exc:
         logger.error("大模型调用失败：%s", exc)
         raise AppError(500, "大模型调用失败，请检查后端 .env 中的 LLM 配置") from exc
@@ -404,6 +406,7 @@ async def stream_chat_events(
 ):
     """流式生成 SSE 帧；成功提交数据库后才发送 done。"""
 
+    started = time.perf_counter()
     parts: list[str] = []
     upstream = stream_chat(messages)
 
@@ -430,6 +433,25 @@ async def stream_chat_events(
 
     ai_content = ensure_disclaimer("".join(parts))
 
+    # 流式接口不返回 usage（没有开 stream_options），这里按字符估算并标记 estimated。
+    usage = {
+        "duration_ms": int((time.perf_counter() - started) * 1000),
+        "prompt_tokens": sum(estimate_tokens(item.get("content", "")) for item in messages),
+        "completion_tokens": estimate_tokens(ai_content),
+        "estimated": True,
+    }
+    usage["total_tokens"] = usage["prompt_tokens"] + usage["completion_tokens"]
+    record_llm_call(
+        scene="chat",
+        model=settings.llm_model,
+        prompt_tokens=usage["prompt_tokens"],
+        completion_tokens=usage["completion_tokens"],
+        duration_ms=usage["duration_ms"],
+        success=True,
+        estimated=True,
+        project_id=project_id,
+    )
+
     try:
         await run_in_threadpool(
             persist_stream_exchange,
@@ -448,5 +470,10 @@ async def stream_chat_events(
         return
 
     yield _sse_frame(
-        {"type": "done", "ai_content": ai_content, "references": references}
+        {
+            "type": "done",
+            "ai_content": ai_content,
+            "references": references,
+            "usage": usage,
+        }
     )

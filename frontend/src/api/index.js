@@ -44,6 +44,10 @@ export function getChatHistory(projectId, { beforeId = null, limit = 50 } = {}) 
   return http.get('/chat/history', { params }).then((res) => res.data.data)
 }
 
+export function getLlmStats(days = 7) {
+  return http.get('/llm/stats', { params: { days } }).then((res) => res.data.data)
+}
+
 export function sendChatMessage(payload) {
   return http
     .post('/chat/send', payload, { timeout: 180000 })

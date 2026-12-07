@@ -138,12 +138,14 @@ def _retrieve_references(project: FitnessProject) -> list[str]:
         return []
 
 
-def _call_llm(messages: list[dict[str, str]]) -> str:
+def _call_llm(messages: list[dict[str, str]], project_id: int | None = None) -> str:
     try:
         return chat_completion(
             messages,
             timeout=PLAN_LLM_TIMEOUT,
             max_tokens=PLAN_MAX_TOKENS,
+            scene="plan",
+            project_id=project_id,
         )
     except LLMError as exc:
         logger.error("计划生成大模型调用失败：%s", exc)
@@ -450,7 +452,7 @@ def generate_plan(
     references = _retrieve_references(project)
     messages = build_plan_messages(project, week_start, references)
 
-    raw_text = _call_llm(messages)
+    raw_text = _call_llm(messages, project.id)
     payload, error = parse_and_validate(raw_text, project)
 
     if error is not None:
@@ -463,7 +465,7 @@ def generate_plan(
                 "content": RETRY_INSTRUCTION.format(error=error),
             },
         ]
-        raw_text = _call_llm(retry_messages)
+        raw_text = _call_llm(retry_messages, project.id)
         payload, error = parse_and_validate(raw_text, project)
         if error is not None:
             raise AppError(400, f"模型输出校验失败：{error}")

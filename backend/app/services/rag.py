@@ -192,7 +192,7 @@ def _rerank_evidence(query: str, evidence: list[dict], top_k: int) -> list[dict]
     last_error = ""
     for number, options in enumerate(attempts, start=1):
         try:
-            answer = chat_completion(messages, temperature=0, **options)
+            answer = chat_completion(messages, temperature=0, scene="rerank", **options)
         except LLMError as exc:
             last_error = str(exc)
             logger.warning("重排第 %s 次调用失败：%s", number, exc)

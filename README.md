@@ -65,6 +65,7 @@ sequenceDiagram
 - 计划页支持 `?week_start=` 查看指定周计划
 - 公共健身知识库 RAG；两阶段检索（向量召回 + LLM 重排，失败自动回退）；30 条离线评测集与报告
 - 图形验证码与登录风控：注册恒要求验证码；登录**连续失败 3 次**后才要求（懒触发），120 秒过期、一次性使用
+- 模型调用成本与耗时统计：每次调用落 `llm_call_log`，聊天页显示单条耗时/token 与今日累计
 
 **明确不做**：数据图表、社区、视频、商城、硬件设备、食物拍照识别。
 
@@ -257,6 +258,7 @@ ALTER TABLE chat_history ADD COLUMN references_json TEXT NULL;
 | `training_plan_day` | 7 天计划日，`UNIQUE(plan_id, day_index)` |
 | `training_plan_item` | 训练动作，挂 `day_id` |
 | `plan_checkin` | 打卡，`UNIQUE(item_id)` |
+| `llm_call_log` | 每次模型调用的场景、token、耗时，用于成本统计 |
 
 外键级联：
 
@@ -376,7 +378,7 @@ python -m scripts.eval_rag --top-k 4     # 只跑重排模式
 
 需要登录：`Authorization: Bearer {token}`。
 
-### 6.1 业务接口：14 个 + health
+### 6.1 业务接口：15 个 + health
 
 | # | 方法 | 路径 | 鉴权 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -394,6 +396,7 @@ python -m scripts.eval_rag --top-k 4     # 只跑重排模式
 | 12 | GET | `/api/plan/current` | 是 | 最新计划或指定 `week_start` |
 | 13 | POST | `/api/plan/checkin` | 是 | 动作打卡 |
 | 14 | DELETE | `/api/plan/checkin` | 是 | 取消打卡 |
+| 15 | GET | `/api/llm/stats` | 是 | 模型调用量与 token 消耗统计（`days` 1–30） |
 | — | GET | `/api/health` | 否 | 健康检查 |
 
 ### 6.2 聊天
@@ -611,6 +614,11 @@ cd frontend && npm run build
 8. **重排增加延迟**：每条消息多一次大模型调用（实测 1.5-4 秒，重试路径最长约 10 秒），
    以延迟换准确率；可用 `RAG_RERANK_ENABLED=false` 关闭。知识库只有 11 个片段时，
    召回阶段已接近全量，重排的收益主要体现在排序而非筛选。
+9. **成本统计口径**：非流式调用取厂商返回的 `usage`（准确值）；流式接口没开
+   `stream_options.include_usage`，token 是本地按字符估算，前端会标注"（估算）"。
+   `GET /api/llm/stats` 是全局聚合（单租户演示），多用户上线要按 `user_id` 过滤。
+10. **成本只有 token 与耗时**：没有换算成人民币，因为不同厂商/模型单价不同，
+    写死一个价格反而会误导；按 token 统计已经足够做优化对比。
 
 ## 9. 安全与免责
 

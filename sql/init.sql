@@ -114,3 +114,21 @@ CREATE TABLE IF NOT EXISTS `plan_checkin` (
   CONSTRAINT `fk_plan_checkin_item`
     FOREIGN KEY (`item_id`) REFERENCES `training_plan_item` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='计划动作打卡表';
+
+-- 8. 大模型调用统计表（成本与耗时）
+CREATE TABLE IF NOT EXISTS `llm_call_log` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT COMMENT '记录ID',
+  `scene` VARCHAR(20) NOT NULL COMMENT '调用场景：chat/welcome/plan/rerank',
+  `model` VARCHAR(60) NOT NULL DEFAULT '' COMMENT '模型名',
+  `prompt_tokens` INT NOT NULL DEFAULT 0 COMMENT '输入 token',
+  `completion_tokens` INT NOT NULL DEFAULT 0 COMMENT '输出 token',
+  `total_tokens` INT NOT NULL DEFAULT 0 COMMENT '合计 token',
+  `duration_ms` INT NOT NULL DEFAULT 0 COMMENT '耗时毫秒',
+  `success` TINYINT(1) NOT NULL DEFAULT 1 COMMENT '是否成功',
+  `estimated` TINYINT(1) NOT NULL DEFAULT 0 COMMENT 'token 是否为本地估算',
+  `project_id` BIGINT NULL COMMENT '关联项目（可空）',
+  `create_time` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '调用时间',
+  PRIMARY KEY (`id`),
+  KEY `idx_llm_call_log_time` (`create_time`),
+  KEY `idx_llm_call_log_project` (`project_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='大模型调用统计表';

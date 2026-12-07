@@ -1,17 +1,24 @@
 import json
 import logging
+import time
 from collections.abc import AsyncIterator
 
 import httpx
 
+from .. import metrics
 from ..config import settings
 from ..errors import LLMError, LLMStreamError
+from ..utils import estimate_tokens
 
 logger = logging.getLogger(__name__)
 
 
 def _endpoint(base_url: str, path: str) -> str:
     return f"{base_url.rstrip('/')}/{path.lstrip('/')}"
+
+
+def _prompt_tokens(messages: list[dict[str, str]]) -> int:
+    return sum(estimate_tokens(str(item.get("content", ""))) for item in messages)
 
 
 def chat_completion(
@@ -21,12 +28,35 @@ def chat_completion(
     max_tokens: int | None = None,
     timeout: float | None = None,
     extra_body: dict | None = None,
+    scene: str = "chat",
+    project_id: int | None = None,
 ) -> str:
     """调用 OpenAI 兼容的 Chat Completions 接口。
 
     API Key、Base URL、模型名全部来自后端 .env，源码中不包含任何密钥。
     extra_body 用于透传厂商扩展参数（例如关闭推理的 reasoning_effort）。
+    scene 只用于成本统计打点（chat / welcome / plan / rerank）。
     """
+
+    started = time.perf_counter()
+    usage: dict | None = None
+    content = ""
+
+    def _record(success: bool) -> None:
+        elapsed_ms = int((time.perf_counter() - started) * 1000)
+        prompt_tokens = (usage or {}).get("prompt_tokens")
+        completion_tokens = (usage or {}).get("completion_tokens")
+        estimated = prompt_tokens is None or completion_tokens is None
+        metrics.record_llm_call(
+            scene=scene,
+            model=settings.llm_model,
+            prompt_tokens=prompt_tokens if prompt_tokens is not None else _prompt_tokens(messages),
+            completion_tokens=completion_tokens if completion_tokens is not None else estimate_tokens(content),
+            duration_ms=elapsed_ms,
+            success=success,
+            estimated=estimated,
+            project_id=project_id,
+        )
 
     if not settings.llm_configured:
         raise LLMError(
@@ -61,17 +91,22 @@ def chat_completion(
             response = client.post(url, json=payload, headers=headers)
     except httpx.HTTPError as exc:
         logger.exception("LLM 网络请求失败")
+        _record(False)
         raise LLMError(f"网络请求失败：{exc}") from exc
 
     if response.status_code >= 400:
         logger.error("LLM HTTP %s: %s", response.status_code, response.text[:500])
+        _record(False)
         raise LLMError(f"大模型接口返回 HTTP {response.status_code}")
 
     try:
         body = response.json()
         content = body["choices"][0]["message"]["content"]
+        raw_usage = body.get("usage")
+        usage = raw_usage if isinstance(raw_usage, dict) else None
     except (ValueError, KeyError, IndexError, TypeError) as exc:
         logger.error("LLM 响应解析失败：%s", response.text[:500])
+        _record(False)
         raise LLMError("大模型返回格式异常") from exc
 
     # 兼容少数返回 content 数组的 OpenAI 兼容服务。
@@ -82,7 +117,10 @@ def chat_completion(
 
     content = (content or "").strip()
     if not content:
+        _record(False)
         raise LLMError("大模型返回了空内容")
+
+    _record(True)
     return content
 
 

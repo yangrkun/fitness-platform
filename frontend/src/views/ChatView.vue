@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import DOMPurify from 'dompurify'
 import { marked } from 'marked'
 
-import { getChatHistory, getProject } from '../api'
+import { getChatHistory, getLlmStats, getProject } from '../api'
 import { useToast } from '../composables/useToast'
 import { useAuthStore } from '../stores/auth'
 
@@ -29,6 +29,7 @@ const input = ref('')
 const sidebarOpen = ref(false)
 const scrollEl = ref(null)
 const inputEl = ref(null)
+const llmStats = ref(null)
 
 let activeController = null
 let activeRequestId = 0
@@ -65,6 +66,18 @@ function formatTime(value) {
   const date = new Date(normalized)
   if (Number.isNaN(date.getTime())) return ''
   return date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+}
+
+function formatDuration(ms) {
+  const value = Number(ms)
+  if (!Number.isFinite(value) || value <= 0) return ''
+  return value >= 1000 ? `${(value / 1000).toFixed(1)}s` : `${Math.round(value)}ms`
+}
+
+function formatTokens(count) {
+  const value = Number(count)
+  if (!Number.isFinite(value) || value <= 0) return '0'
+  return value >= 1000 ? `${(value / 1000).toFixed(1)}k` : String(Math.round(value))
 }
 
 function formatNum(value) {
@@ -154,7 +167,17 @@ async function loadOlder() {
   }
 }
 
+async function loadStats() {
+  try {
+    llmStats.value = await getLlmStats(7)
+  } catch {
+    // 统计只是锦上添花，失败不打扰用户
+    llmStats.value = null
+  }
+}
+
 onMounted(loadAll)
+onMounted(loadStats)
 
 onBeforeUnmount(() => {
   activeRequestId += 1
@@ -221,7 +244,7 @@ function handleUnauthorized() {
   window.location.href = '/login'
 }
 
-function applyDone(content, references, requestId) {
+function applyDone(content, references, requestId, usage) {
   if (requestId !== activeRequestId) return
   const current = pending.value
   if (!current) return
@@ -245,12 +268,14 @@ function applyDone(content, references, requestId) {
       content,
       references: safeReferences,
       referencesOpen: false,
-      create_time: now
+      create_time: now,
+      usage: usage || null
     }
   )
   pending.value = null
   sending.value = false
   scrollToBottom()
+  loadStats()
 }
 
 function toggleReferences(message) {
@@ -306,7 +331,7 @@ function processFrame(frame, requestId) {
       if (typeof event.ai_content !== 'string' || !event.ai_content) {
         throw new Error('流式响应缺少完整内容，本条未保存')
       }
-      applyDone(event.ai_content, event.references, requestId)
+      applyDone(event.ai_content, event.references, requestId, event.usage)
       return true
     } else if (event.type === 'error') {
       throw new Error(event.msg || '生成失败，请稍后重试')
@@ -490,6 +515,10 @@ function goBack() {
         项目档案
       </button>
 
+      <div v-if="llmStats" class="llm-badge desktop-only" title="最近 7 天的模型调用统计">
+        今日 {{ llmStats.today.calls }} 次 · {{ formatTokens(llmStats.today.total_tokens) }} tokens
+      </div>
+
       <div class="coach-status desktop-only">
         <span class="live-dot" />
         AI 教练
@@ -634,6 +663,12 @@ function goBack() {
                     v-html="renderMarkdown(message.content)"
                   />
                   <div v-else class="plain">{{ message.content }}</div>
+
+                  <div v-if="message.role === 'assistant' && message.usage" class="msg-usage">
+                    {{ formatDuration(message.usage.duration_ms) }} ·
+                    {{ formatTokens(message.usage.total_tokens) }} tokens
+                    <span v-if="message.usage.estimated">（估算）</span>
+                  </div>
 
                   <div
                     v-if="message.role === 'assistant' && message.references?.length"
@@ -830,6 +865,17 @@ function goBack() {
 
 .mobile-profile {
   display: none;
+}
+
+.llm-badge {
+  padding: 6px 11px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #ffffff;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .coach-status {
@@ -1197,6 +1243,14 @@ function goBack() {
 
 .message.user .plain {
   color: #ffffff;
+}
+
+.msg-usage {
+  margin-top: 7px;
+  color: #93a39a;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
 }
 
 .references {

@@ -19,6 +19,7 @@ from app.main import app
 from app.models import User
 from app.security import create_access_token, hash_password
 from app.services import captcha as captcha_service
+from app import metrics
 
 PROJECT_PAYLOAD = {
     "project_name": "增肌 12 周",
@@ -66,6 +67,8 @@ def client(session_factory, monkeypatch):
         "app.services.chat_service.chat_completion",
         lambda *args, **kwargs: "你好，我是你的 AI 教练。",
     )
+    # 成本统计落库也指向临时库，测试不碰真实 MySQL
+    monkeypatch.setattr(metrics, "_session_factory", session_factory)
 
     def _override_get_db():
         db: Session = session_factory()
