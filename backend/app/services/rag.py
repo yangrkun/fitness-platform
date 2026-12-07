@@ -5,6 +5,7 @@ Embedding 服务地址、密钥、模型全部来自后端 .env。
 """
 
 import hashlib
+import json
 import logging
 import re
 import threading
@@ -15,7 +16,8 @@ import httpx
 from chromadb.config import Settings as ChromaSettings
 
 from ..config import settings
-from ..errors import RAGError
+from ..errors import LLMError, RAGError
+from .llm_client import chat_completion
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +28,17 @@ _collection = None
 KNOWLEDGE_DIR = Path(__file__).resolve().parent.parent / "knowledge"
 BATCH_SIZE = 10  # 阿里百炼 text-embedding-v3 单次请求最多 10 条文本
 CHUNK_SIZE = 480
+
+RERANK_PROMPT = """你是健身知识库的检索重排器。请判断下面每个候选片段与用户问题的相关性，
+按相关性从高到低排序。
+
+用户问题：{query}
+
+候选片段：
+{candidates}
+
+只输出一个 JSON 数组：元素是候选编号，按相关性从高到低排列，
+必须包含全部编号，不要输出解释、文字或代码块标记。例如：[2,0,1]"""
 
 
 def _get_client():
@@ -121,15 +134,102 @@ def retrieve(query: str, top_k: int | None = None) -> list[str]:
         raise RAGError(str(exc)) from exc
 
 
+def _parse_rank_order(text: str, total: int) -> list[int] | None:
+    """从模型输出中解析编号顺序；无法解析时返回 None，由调用方回退。"""
+
+    match = re.search(r"\[[^\]]*\]", text or "")
+    if not match:
+        return None
+    try:
+        raw_order = json.loads(match.group(0))
+    except ValueError:
+        return None
+    if not isinstance(raw_order, list):
+        return None
+
+    seen: set[int] = set()
+    order: list[int] = []
+    for raw in raw_order:
+        try:
+            index = int(raw)
+        except (TypeError, ValueError):
+            continue
+        if 0 <= index < total and index not in seen:
+            seen.add(index)
+            order.append(index)
+
+    if not order:
+        return None
+    # 模型漏掉的候选按原有顺序补齐，保证不丢片段。
+    order.extend(index for index in range(total) if index not in seen)
+    return order
+
+
+def _build_rerank_prompt(query: str, evidence: list[dict]) -> str:
+    limit = max(0, settings.rag_rerank_max_chars)
+    lines: list[str] = []
+    for index, item in enumerate(evidence):
+        snippet = (item.get("snippet") or "").replace("\n", " ").strip()
+        if limit and len(snippet) > limit:
+            snippet = snippet[:limit] + "…"
+        lines.append(f"[{index}] {snippet}")
+    return RERANK_PROMPT.format(query=query, candidates="\n".join(lines))
+
+
+def _rerank_evidence(query: str, evidence: list[dict], top_k: int) -> list[dict]:
+    """用 LLM 对向量召回的候选做相关性重排，任何异常都回退到向量顺序。"""
+
+    if len(evidence) <= top_k:
+        return evidence[:top_k]
+
+    messages = [{"role": "user", "content": _build_rerank_prompt(query, evidence)}]
+    # 第一次带思维链，排序质量更高；失败时第二次关闭推理，更快更稳。
+    attempts = (
+        {"max_tokens": 3000},
+        {"max_tokens": 800, "extra_body": {"reasoning_effort": "none"}},
+    )
+
+    last_error = ""
+    for number, options in enumerate(attempts, start=1):
+        try:
+            answer = chat_completion(messages, temperature=0, **options)
+        except LLMError as exc:
+            last_error = str(exc)
+            logger.warning("重排第 %s 次调用失败：%s", number, exc)
+            continue
+
+        order = _parse_rank_order(answer, len(evidence))
+        if order is not None:
+            return [evidence[index] for index in order[:top_k]]
+
+        last_error = f"结果无法解析：{(answer or '')[:120]}"
+        logger.warning("重排第 %s 次结果无法解析", number)
+
+    logger.warning("重排未成功，回退向量顺序：%s", last_error)
+    return evidence[:top_k]
+
+
 def retrieve_with_evidence(
     query: str,
     top_k: int | None = None,
+    *,
+    recall_k: int | None = None,
+    rerank: bool | None = None,
 ) -> list[dict]:
-    """检索知识片段，并返回 source / snippet / score 证据。"""
+    """两阶段检索：向量召回候选，再用 LLM 重排，返回 source / snippet / score 证据。
+
+    score 始终是向量相似度（1/(1+distance)），重排只改变顺序，不改变证据口径。
+    """
 
     query = (query or "").strip()
     if not query:
         return []
+
+    final_k = max(1, top_k or settings.rag_top_k)
+    use_rerank = settings.rag_rerank_enabled if rerank is None else rerank
+    recall = final_k
+    if use_rerank:
+        recall = max(final_k, recall_k or settings.rag_recall_k)
 
     try:
         collection = get_collection()
@@ -138,7 +238,7 @@ def retrieve_with_evidence(
             logger.warning("知识库为空，请先执行：python -m scripts.init_rag")
             return []
 
-        n_results = max(1, min(top_k or settings.rag_top_k, total))
+        n_results = max(1, min(recall, total))
         query_vector = embed_texts([query])[0]
         result = collection.query(
             query_embeddings=[query_vector],
@@ -169,7 +269,10 @@ def retrieve_with_evidence(
                     "score": score,
                 }
             )
-        return evidence
+
+        if use_rerank:
+            return _rerank_evidence(query, evidence, final_k)
+        return evidence[:final_k]
     except RAGError:
         raise
     except Exception as exc:

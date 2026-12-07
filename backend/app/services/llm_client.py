@@ -20,10 +20,12 @@ def chat_completion(
     temperature: float | None = None,
     max_tokens: int | None = None,
     timeout: float | None = None,
+    extra_body: dict | None = None,
 ) -> str:
     """调用 OpenAI 兼容的 Chat Completions 接口。
 
     API Key、Base URL、模型名全部来自后端 .env，源码中不包含任何密钥。
+    extra_body 用于透传厂商扩展参数（例如关闭推理的 reasoning_effort）。
     """
 
     if not settings.llm_configured:
@@ -42,6 +44,10 @@ def chat_completion(
     limit = settings.llm_max_tokens if max_tokens is None else max_tokens
     if limit and limit > 0:
         payload["max_tokens"] = limit
+
+    if extra_body:
+        for key, value in extra_body.items():
+            payload.setdefault(key, value)
 
     headers = {
         "Authorization": f"Bearer {settings.llm_api_key}",

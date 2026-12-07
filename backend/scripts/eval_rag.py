@@ -1,8 +1,10 @@
-"""RAG 检索评测：不依赖 LLM，直接评估 Chroma 召回。
+"""RAG 检索评测：评估 Chroma 召回（可选叠加 LLM 重排）。
 
 用法：
     python -m scripts.eval_rag
     python -m scripts.eval_rag --top-k 3
+    python -m scripts.eval_rag --no-rerank          # 只跑向量召回
+    python -m scripts.eval_rag --compare            # 向量召回 vs 向量+重排，一次出对比
 """
 
 import argparse
@@ -189,16 +191,19 @@ def validate_hard_queries() -> None:
             )
 
 
-def evaluate(top_k: int) -> dict:
+def evaluate(top_k: int, rerank: bool, recall_k: int | None = None) -> dict:
     domain = []
     for index, case in enumerate(CASES, start=1):
-        evidence = retrieve_with_evidence(case["query"], top_k=top_k)
+        evidence = retrieve_with_evidence(
+            case["query"], top_k=top_k, recall_k=recall_k, rerank=rerank
+        )
         rank, hit = first_hit(evidence, case["expect_any"])
         domain.append(
             {
                 "index": index,
                 "topic": case["topic"],
                 "query": case["query"],
+                "expect_any": case["expect_any"],
                 "rank": rank,
                 "hit": hit is not None,
                 "source": hit["source"] if hit else "",
@@ -210,7 +215,9 @@ def evaluate(top_k: int) -> dict:
 
     hard = []
     for index, case in enumerate(HARD_CASES, start=1):
-        evidence = retrieve_with_evidence(case["query"], top_k=top_k)
+        evidence = retrieve_with_evidence(
+            case["query"], top_k=top_k, recall_k=recall_k, rerank=rerank
+        )
         rank, hit = first_hit(evidence, case["expect_any"])
         hard.append(
             {
@@ -229,7 +236,9 @@ def evaluate(top_k: int) -> dict:
 
     out_of_domain = []
     for index, case in enumerate(OUT_OF_DOMAIN_CASES, start=1):
-        evidence = retrieve_with_evidence(case["query"], top_k=top_k)
+        evidence = retrieve_with_evidence(
+            case["query"], top_k=top_k, recall_k=recall_k, rerank=rerank
+        )
         top1 = evidence[0] if evidence else None
         out_of_domain.append(
             {
@@ -246,6 +255,7 @@ def evaluate(top_k: int) -> dict:
 
     return {
         "top_k": top_k,
+        "rerank": rerank,
         "domain": domain,
         "hard": hard,
         "out": out_of_domain,
@@ -305,11 +315,17 @@ def metrics(evaluation: dict) -> dict:
     }
 
 
-def render_report(evaluation: dict, stats: dict) -> str:
+def render_report(
+    evaluation: dict,
+    stats: dict,
+    baseline: dict | None = None,
+    baseline_stats: dict | None = None,
+) -> str:
     domain = evaluation["domain"]
     hard = evaluation["hard"]
     out = evaluation["out"]
     top_k = evaluation["top_k"]
+    mode = "向量召回 + LLM 重排" if evaluation.get("rerank") else "仅向量召回"
     lines = [
         "# RAG 检索评测报告",
         "",
@@ -317,7 +333,8 @@ def render_report(evaluation: dict, stats: dict) -> str:
         "> 主要看 Recall@1、MRR，以及域外问题是否得到低分。",
         "",
         f"- 生成时间：{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
-        "- 评测方式：不调用 LLM，直接调用 `retrieve_with_evidence`",
+        f"- 检索模式：{mode}",
+        "- 评测方式：直接调用 `retrieve_with_evidence`；重排模式会额外调用一次 LLM",
         f"- Top-K：{top_k}",
         f"- 域内题：{len(domain)}；困难题：{len(hard)}；域外题：{len(out)}",
         "",
@@ -333,15 +350,54 @@ def render_report(evaluation: dict, stats: dict) -> str:
         f"| 域内最低命中分 | {stats['domain_min']:.4f} |",
         f"| 域外最高 top-1 分 | {stats['out_max']:.4f} |",
         "",
-        "## 建议阈值（仅建议，不实施）",
-        "",
-        stats["suggestion"],
-        "",
-        "## 域内 20 条",
-        "",
-        "| # | 主题 | Query | 命中 | Rank | Source | Score |",
-        "| --- | --- | --- | --- | --- | --- | --- |",
     ]
+
+    if baseline is not None and baseline_stats is not None:
+        lines.extend(
+            [
+                "## 重排前后对比",
+                "",
+                "| 指标 | 仅向量召回 | 向量召回 + LLM 重排 | 变化 |",
+                "| --- | --- | --- | --- |",
+            ]
+        )
+        rows = [
+            ("域内 Recall@1", "domain_recall1", 2),
+            (f"域内 Recall@{top_k}", "domain_recall4", 2),
+            ("域内 MRR", "domain_mrr", 4),
+            (f"困难题 Recall@{top_k}", "hard_recall4", 2),
+            (f"合并 Recall@{top_k}", "combined_recall4", 2),
+        ]
+        for label, key, digits in rows:
+            before = baseline_stats[key]
+            after = stats[key]
+            delta = after - before
+            sign = "+" if delta >= 0 else ""
+            lines.append(
+                f"| {label} | {before:.{digits}f} | {after:.{digits}f} | "
+                f"{sign}{delta:.{digits}f} |"
+            )
+        lines.extend(
+            [
+                "",
+                "> Recall@K 是排序任务的天花板指标，重排不增删候选；"
+                "重排真正影响的是 **Recall@1 与 MRR**，即把正确片段提到更靠前的位置。",
+                "",
+            ]
+        )
+
+    lines.extend(
+        [
+            "## 建议阈值（仅建议，不实施）",
+            "",
+            stats["suggestion"],
+            "",
+            "## 域内 20 条",
+            "",
+            "| # | 主题 | Query | 命中 | Rank | Source | Score |",
+            "| --- | --- | --- | --- | --- | --- | --- |",
+        ]
+    )
     for item in domain:
         score = f"{item['score']:.4f}" if item["score"] is not None else "-"
         lines.append(
@@ -417,7 +473,7 @@ def render_report(evaluation: dict, stats: dict) -> str:
         for item in misses:
             lines.append(
                 f"- **#{item['index']} {item['topic']}**：`{item['query']}`。"
-                f"Top-{top_k} 中没有片段同时包含 {item['expect_any']}；"
+                f"Top-{top_k} 中没有片段同时包含 {item.get('expect_any') or []}；"
                 "可能是自然问法与知识库措辞距离较远。"
             )
 
@@ -432,21 +488,59 @@ def render_report(evaluation: dict, stats: dict) -> str:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Evaluate RAG recall without an LLM")
+    parser = argparse.ArgumentParser(description="Evaluate RAG retrieval quality")
     parser.add_argument("--top-k", type=int, default=4, help="top-k retrieval count")
+    parser.add_argument(
+        "--recall-k",
+        type=int,
+        default=None,
+        help="recall candidate count before rerank (default: settings.rag_recall_k)",
+    )
+    parser.add_argument(
+        "--no-rerank",
+        dest="rerank",
+        action="store_false",
+        help="disable LLM rerank, vector recall only",
+    )
+    parser.add_argument(
+        "--compare",
+        action="store_true",
+        help="run vector-only and rerank, then write a comparison report",
+    )
+    parser.set_defaults(rerank=None)
     args = parser.parse_args()
     if args.top_k <= 0:
         raise SystemExit("--top-k must be positive")
+    if args.recall_k is not None and args.recall_k <= 0:
+        raise SystemExit("--recall-k must be positive")
     validate_hard_queries()
 
-    evaluation = evaluate(args.top_k)
+    baseline = None
+    baseline_stats = None
+    if args.compare:
+        print("[1/2] 仅向量召回 ...", flush=True)
+        baseline = evaluate(args.top_k, rerank=False, recall_k=args.recall_k)
+        baseline_stats = metrics(baseline)
+        print("[2/2] 向量召回 + LLM 重排 ...", flush=True)
+        evaluation = evaluate(args.top_k, rerank=True, recall_k=args.recall_k)
+    else:
+        evaluation = evaluate(args.top_k, rerank=args.rerank, recall_k=args.recall_k)
+
     stats = metrics(evaluation)
-    report = render_report(evaluation, stats)
+    report = render_report(evaluation, stats, baseline, baseline_stats)
     output_path = Path(__file__).resolve().parents[1] / "data" / "eval_report.md"
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(report, encoding="utf-8")
 
+    mode = "COMPARE" if args.compare else ("RERANK" if evaluation["rerank"] else "VECTOR_ONLY")
+    if baseline_stats is not None:
+        print(
+            f"BASELINE DOMAIN_RECALL@1={baseline_stats['domain_recall1']:.2f} "
+            f"DOMAIN_MRR={baseline_stats['domain_mrr']:.4f} "
+            f"BASELINE_DOMAIN_RECALL@{args.top_k}={baseline_stats['domain_recall4']:.2f}"
+        )
     print(
+        f"MODE={mode} "
         "CASES=30 "
         f"TOP_K={args.top_k} "
         f"DOMAIN_RECALL@1={stats['domain_recall1']:.2f} "

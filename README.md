@@ -22,7 +22,7 @@ AI 对话链路为 **RAG 健身知识库检索 + 外部 LLM**，并支持流式�
 - 动作打卡 / 取消打卡；日进度、周进度、完成率
 - 首页“今日训练”大卡、当前自然周周历、项目切换和最近项目记忆
 - 计划页支持 `?week_start=` 查看指定周计划
-- 公共健身知识库 RAG；30 条离线评测集与报告
+- 公共健身知识库 RAG；两阶段检索（向量召回 + LLM 重排，失败自动回退）；30 条离线评测集与报告
 
 **明确不做**：数据图表、社区、视频、商城、硬件设备、食物拍照识别。
 
@@ -176,6 +176,9 @@ VITE_DEV_API_TARGET=http://127.0.0.1:8001 npm run dev
 | `CHROMA_PERSIST_DIR` | 否 | 默认 `./data/chroma` |
 | `CHROMA_COLLECTION` | 否 | 默认 `fitness_knowledge` |
 | `RAG_TOP_K` | 否 | 检索片段数，默认 4 |
+| `RAG_RECALL_K` | 否 | 重排前的候选数，默认 10 |
+| `RAG_RERANK_ENABLED` | 否 | 是否启用 LLM 重排，默认 `true` |
+| `RAG_RERANK_MAX_CHARS` | 否 | 送进重排的每段候选字数上限，默认 200 |
 | `RAG_AUTO_SEED` | 否 | 启动自动灌库，默认 `true` |
 | `CORS_ORIGINS` | 否 | 逗号分隔 |
 
@@ -247,6 +250,20 @@ user -> fitness_project -> chat_history
 - 计划生成仍使用原 `retrieve()`，返回纯文本片段
 - 对话响应的 references 会写入 `chat_history.references_json`；计划生成不使用聊天历史
 
+**两阶段检索（召回 + 重排）**：
+
+```text
+用户问题 ──▶ 向量召回 top-10（RAG_RECALL_K）
+          ──▶ LLM 判断候选相关性，输出编号顺序
+          ──▶ 取前 4 条（RAG_TOP_K）作为证据
+```
+
+- `score` 始终是向量相似度，重排只改变顺序，不改变证据口径
+- 重排失败（模型超时、返回为空、编号无法解析）自动回退向量顺序，不影响对话
+- 推理模型会把思维链 token 计入 `max_tokens`，所以第一次尝试给足预算；
+  若仍失败，第二次关闭推理（`reasoning_effort: none`）重试，兼顾质量与稳定性
+- 重排多一次外部调用，可用 `RAG_RERANK_ENABLED=false` 关闭，用延迟换准确率
+
 **更换 Embedding 模型后必须重建集合**：
 
 ```bash
@@ -264,7 +281,9 @@ Chroma 是后端进程内全局句柄；`--reset` 后必须重启后端，否则
 
 ```bash
 cd backend
-python -m scripts.eval_rag --top-k 4
+python -m scripts.eval_rag --compare     # 向量召回 vs 向量+重排，一次出对比
+python -m scripts.eval_rag --no-rerank   # 只跑向量召回
+python -m scripts.eval_rag --top-k 4     # 只跑重排模式
 ```
 
 评测集 30 条：
@@ -273,20 +292,20 @@ python -m scripts.eval_rag --top-k 4
 - 困难口语题 6 条（覆盖恢复、伤病、动作、增肌）
 - 域外问题 4 条（蛋白粉品牌、补剂剂量、马拉松备赛、器械购买）
 
-当前结果：
+当前结果（`--compare`）：
 
-```text
-域内 Recall@1 = 0.70
-域内 Recall@4 = 1.00
-域内 MRR = 0.8333
-困难 Recall@4 = 1.00
-域内+困难合并 Recall@4 = 1.00
-域内最低命中分 = 0.4965
-域外最高 top-1 分 = 0.5947
-```
+| 指标 | 仅向量召回 | 向量召回 + LLM 重排 | 变化 |
+| --- | --- | --- | --- |
+| 域内 Recall@1 | 0.70 | 0.90 | +0.20 |
+| 域内 Recall@4 | 1.00 | 1.00 | +0.00 |
+| 域内 MRR | 0.8333 | 0.9375 | +0.1042 |
+| 困难 Recall@4 | 1.00 | 1.00 | +0.00 |
+| 合并 Recall@4 | 1.00 | 1.00 | +0.00 |
 
-- 域内最低分与域外最高分重叠：`[0.4965, 0.5947]`
-- **没有非重叠的可过滤区间，不建议按单一相似度阈值硬过滤。**
+- 重排不改变召回上限（Recall@4 恒为 1.00），它把正确片段从第 2、3 位提到第 1 位，
+  因此 **Recall@1 与 MRR 才是重排的真实收益指标**。
+- 域内最低命中分 0.4965 与域外最高 top-1 分仍重叠，**没有非重叠的可过滤区间，
+  不建议按单一相似度阈值硬过滤**；重排解决的是排序，不是判别。
 - 知识库只有 11 个片段，Recall@4 参考价值有限；主要看 Recall@1、MRR 与域外分数。
 - 报告：`backend/data/eval_report.md`（已通过 `.gitignore` 白名单纳入版本库）
 
@@ -498,6 +517,9 @@ cd frontend && npm run build
 5. **前端最近项目记忆不覆盖直接 URL**：`fitness_last_project_id` 在项目列表的正常入口和项目下拉切换时写入；直接输入 `/project/:id/chat` 不会更新。
 6. **RAG 阈值**：当前域内与域外分数重叠，未设置硬过滤阈值；references 仅作展示和辅助判断。
 7. **知识库规模小**：11 个片段，评测 Recall@4 参考价值有限，应优先看 Recall@1、MRR。
+8. **重排增加延迟**：每条消息多一次大模型调用（实测 1.5-4 秒，重试路径最长约 10 秒），
+   以延迟换准确率；可用 `RAG_RERANK_ENABLED=false` 关闭。知识库只有 11 个片段时，
+   召回阶段已接近全量，重排的收益主要体现在排序而非筛选。
 
 ## 9. 安全与免责
 

@@ -42,6 +42,10 @@ class Settings(BaseSettings):
     chroma_persist_dir: str = "./data/chroma"
     chroma_collection: str = "fitness_knowledge"
     rag_top_k: int = 4
+    # 两阶段检索：先按向量召回更多候选（recall_k），再用 LLM 重排取回 top_k。
+    rag_recall_k: int = 10
+    rag_rerank_enabled: bool = True
+    rag_rerank_max_chars: int = 200
     rag_auto_seed: bool = True
 
     cors_origins: str = (
