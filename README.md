@@ -159,7 +159,7 @@ docker compose logs -f backend
 - 后端 API 文档：<http://localhost:8001/docs>
 - 健康检查：<http://localhost:8001/api/health>
 
-**演示账号**：`demo / FitDemo2026!`。空库首次启动时，`docker-entrypoint-initdb.d` 会按顺序执行 `sql/init.sql`（建表）和 `sql/seed_demo.sql`（演示数据：demo 账号、两个项目、一周计划 7 天 20 个动作、4 条打卡、8 条历史对话）。也就是说 `docker compose down -v` 之后重建，演示数据会自动回来，不需要手工造数据。
+**演示账号**：`demo / FitDemo2026!`。空库首次启动时，`docker-entrypoint-initdb.d` 会按顺序执行 `sql/init.sql`（建表）和 `sql/seed_demo.sql`（演示数据：demo 账号、两个项目、一周计划 7 天 20 个动作、4 条打卡、8 条历史对话）。也就是说 `docker compose down -v` 之后重建，演示数据会自动回来，不需要手工造数据。脚本最后会把这份计划的 `week_start` 平移到**导入当天的自然周**（`raw_json` 里的快照一起替换），这样首页“今日训练”一定是有内容的四态、`本周 4/20` 的进度条可见，且“已有打卡再生成返回 409”这条链路随时能演示，不会因为跨周变成空态。
 
 后端启动时会：
 
