@@ -8,6 +8,47 @@ AI 对话链路为 **RAG 健身知识库检索 + 外部 LLM**，并支持流式�
 
 ---
 
+## 0. 架构总览
+
+**部署形态**：前端 nginx 静态站点 → 后端 FastAPI → MySQL 落库 + Chroma 向量库检索 → 外部 LLM。开发用本地进程，演示用 docker compose 一键起三件套。
+
+```mermaid
+flowchart LR
+    U[浏览器<br/>Vue3 + Vite] -->|HTTP / SSE| N[nginx<br/>静态资源 + /api 反代]
+    N -->|/api| F[FastAPI<br/>:8001]
+    F -->|SQLAlchemy 2.x| M[(MySQL 8<br/>7 张表)]
+    F -->|向量召回 + LLM 重排| C[(Chroma<br/>健身知识库)]
+    F -->|chat/completions<br/>embeddings| L[外部 LLM / 向量服务]
+    F -. 镜像自动发布 .-> G[GHCR]
+    GH[GitHub Actions] -->|三 job：前端构建 / 后端检查 / 镜像推送| G
+```
+
+**一次聊天请求的链路**（流式与非流式共用前半段，只在返回方式上分叉）：
+
+```mermaid
+sequenceDiagram
+    participant U as 浏览器
+    participant A as FastAPI
+    participant R as Chroma
+    participant L as LLM
+    participant D as MySQL
+
+    U->>A: POST /api/chat/send (stream=true)
+    A->>D: 读项目 system_prompt + 该项目历史
+    A->>A: 按 token 预算裁剪历史（最近 N 条必留）
+    A->>R: 向量召回 top-10
+    R-->>A: 候选证据
+    A->>L: LLM 重排（失败回退向量顺序）
+    L-->>A: 序号数组 → 取 top-4
+    A->>L: 组装上下文后流式生成
+    L-->>A: delta 增量
+    A-->>U: SSE delta 帧（此时不写库）
+    A->>D: 生成结束后短事务写入 user + assistant
+    A-->>U: SSE done 帧（含引用与免责声明）
+```
+
+---
+
 ## 1. 功能范围
 
 - 用户注册、登录、JWT Bearer 鉴权
@@ -117,6 +158,8 @@ docker compose logs -f backend
 - 前端：<http://localhost:8081>
 - 后端 API 文档：<http://localhost:8001/docs>
 - 健康检查：<http://localhost:8001/api/health>
+
+**演示账号**：`demo / FitDemo2026!`。空库首次启动时，`docker-entrypoint-initdb.d` 会按顺序执行 `sql/init.sql`（建表）和 `sql/seed_demo.sql`（演示数据：demo 账号、两个项目、一周计划 7 天 20 个动作、4 条打卡、8 条历史对话）。也就是说 `docker compose down -v` 之后重建，演示数据会自动回来，不需要手工造数据。
 
 后端启动时会：
 
@@ -486,9 +529,16 @@ DELETE /api/plan/checkin?item_id=1
 
 [.github/workflows/ci.yml](.github/workflows/ci.yml) 当前包含：
 
-- 后端：Python **3.11**，`pip install -r requirements.txt`，`python -m compileall app scripts`，导入 `app.main`
+- 后端：Python **3.11**，`pip install -r requirements.txt` + `requirements-dev.txt`，**`pytest tests -q`**，`python -m compileall app scripts`，导入 `app.main`
 - 前端：Node **20**，`npm ci --no-audit --no-fund`，`npm run build`
 - Docker：构建 `./backend` 与 `./frontend` 镜像
+
+单测集中在 `backend/tests/`，全部是**不依赖数据库、不依赖外部模型**的纯函数测试（26 条）：
+
+- `estimate_tokens` / `build_history_messages`：中文与英文的 token 折算、预算裁剪边界、最近 N 条必留、assistant 历史里的免责声明剥离
+- `strip_disclaimer_blocks` / `ensure_disclaimer`：无声明时补齐、单份时不动、多份时只留最后一份
+- `_parse_rank_order`：模型返回非 JSON / 坏 JSON / 越界序号 / 重复序号时的兜底，以及候选补齐不漏片段
+- `strip_json_fence`：计划生成结果的 ```json 围栏清洗
 
 核查结论：
 
@@ -501,6 +551,8 @@ DELETE /api/plan/checkin?item_id=1
 
 ```bash
 cd backend
+pip install -r requirements-dev.txt
+python -m pytest tests -q
 python -m compileall app scripts
 python -c "from app.main import app; print(app.title)"
 
