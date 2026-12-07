@@ -535,12 +535,17 @@ DELETE /api/plan/checkin?item_id=1
 - 前端：Node **20**，`npm ci --no-audit --no-fund`，`npm run build`
 - Docker：构建 `./backend` 与 `./frontend` 镜像
 
-单测集中在 `backend/tests/`，全部是**不依赖数据库、不依赖外部模型**的纯函数测试（26 条）：
+单测集中在 `backend/tests/`，共 **61 条**，分三层：
 
-- `estimate_tokens` / `build_history_messages`：中文与英文的 token 折算、预算裁剪边界、最近 N 条必留、assistant 历史里的免责声明剥离
-- `strip_disclaimer_blocks` / `ensure_disclaimer`：无声明时补齐、单份时不动、多份时只留最后一份
-- `_parse_rank_order`：模型返回非 JSON / 坏 JSON / 越界序号 / 重复序号时的兜底，以及候选补齐不漏片段
-- `strip_json_fence`：计划生成结果的 ```json 围栏清洗
+- `test_core_logic.py`（26 条，纯函数）：
+  - `estimate_tokens` / `build_history_messages`：中文与英文的 token 折算、预算裁剪边界、最近 N 条必留、assistant 历史里的免责声明剥离
+  - `strip_disclaimer_blocks` / `ensure_disclaimer`：无声明时补齐、单份时不动、多份时只留最后一份
+  - `_parse_rank_order`：模型返回非 JSON / 坏 JSON / 越界序号 / 重复序号时的兜底，以及候选补齐不漏片段
+  - `strip_json_fence`：计划生成结果的 ```json 围栏清洗
+- `test_captcha.py`（11 条）：PNG 生成、易混字符排除、一次性消费、过期、失败计数阈值与窗口
+- `test_api.py`（24 条，接口层）：用 `TestClient` 打真实路由，数据库换成临时 SQLite（`tests/conftest.py` 里替换 `get_db` 依赖），欢迎语打桩，全程不连 MySQL、不外呼模型。覆盖 401 未登录/假 token、跨用户 404、注册缺验证码/错验证码/重复用户名、登录 400→428 的懒触发阈值、带验证码登录后计数清零、项目 CRUD 与级联删除、计划 409 覆盖保护、进度计算、对话历史顺序
+
+接口层测试的价值：这些是"改一行代码就可能静默坏掉"的约定（状态码 400/401/404/409/428），有了它重构 `routers/` 才有安全网——上面那次验证码改造里，前端就是靠 `428` 这个状态码做分支的。
 
 核查结论：
 
