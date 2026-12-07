@@ -1,0 +1,16 @@
+# 用途：不在本地编译，直接使用 CI 产出的镜像。
+#
+#   docker compose -f docker-compose.yml -f docker-compose.image.yml pull
+#   docker compose -f docker-compose.yml -f docker-compose.image.yml up -d
+#
+# 指定某次提交的镜像：IMAGE_TAG=<commit sha>
+# 默认 base 文件里的 build: 被 !reset 清掉，保证不会退回去本地构建。
+
+services:
+  backend:
+    image: ghcr.io/yangrkun/fitness-platform-backend:${IMAGE_TAG:-latest}
+    build: !reset null
+
+  frontend:
+    image: ghcr.io/yangrkun/fitness-platform-frontend:${IMAGE_TAG:-latest}
+    build: !reset null

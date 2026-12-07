@@ -556,9 +556,9 @@ DELETE /api/plan/checkin?item_id=1
 
 - 后端：Python **3.11**，`pip install -r requirements.txt` + `requirements-dev.txt`，**`pytest tests -q`**，`python -m compileall app scripts`，导入 `app.main`
 - 前端：Node **20**，`npm ci --no-audit --no-fund`，`npm run build`
-- Docker：构建 `./backend` 与 `./frontend` 镜像
+- Docker：构建 `./backend` 与 `./frontend` 镜像，**推送到 GHCR**（`ghcr.io/yangrkun/fitness-platform-backend` / `-frontend`），每次打两个 tag：`:latest` 和 `:<完整 commit sha>`
 
-单测集中在 `backend/tests/`，共 **61 条**，分三层：
+单测集中在 `backend/tests/`，共 **69 条**，分三层：
 
 - `test_core_logic.py`（26 条，纯函数）：
   - `estimate_tokens` / `build_history_messages`：中文与英文的 token 折算、预算裁剪边界、最近 N 条必留、assistant 历史里的免责声明剥离
@@ -567,6 +567,7 @@ DELETE /api/plan/checkin?item_id=1
   - `strip_json_fence`：计划生成结果的 ```json 围栏清洗
 - `test_captcha.py`（11 条）：PNG 生成、易混字符排除、一次性消费、过期、失败计数阈值与窗口
 - `test_api.py`（24 条，接口层）：用 `TestClient` 打真实路由，数据库换成临时 SQLite（`tests/conftest.py` 里替换 `get_db` 依赖），欢迎语打桩，全程不连 MySQL、不外呼模型。覆盖 401 未登录/假 token、跨用户 404、注册缺验证码/错验证码/重复用户名、登录 400→428 的懒触发阈值、带验证码登录后计数清零、项目 CRUD 与级联删除、计划 409 覆盖保护、进度计算、对话历史顺序
+- `test_metrics.py`（6 条）：`record_llm_call` 落库字段与 `estimated` 标记、写库失败不影响主流程、`summarize` 按场景聚合、7 天窗口外数据被排除、`/api/llm/stats` 需登录、`days=90` 返回 400。测试把 `metrics._session_factory` 指向临时 SQLite，统计逻辑本身也在覆盖范围内
 
 接口层测试的价值：这些是"改一行代码就可能静默坏掉"的约定（状态码 400/401/404/409/428），有了它重构 `routers/` 才有安全网——上面那次验证码改造里，前端就是靠 `428` 这个状态码做分支的。
 
@@ -599,6 +600,34 @@ cd frontend && npm run build
 ```
 
 > Chroma `PersistentClient` 为单进程模式；生产多 worker / 多实例前应先切换独立 Chroma 服务。
+
+### 7.1 用 CI 产出的镜像运行（不本地构建）
+
+CI 每次成功后，`backend` / `frontend` 镜像已经躺在 GHCR 上，本地不必再编译。`docker-compose.image.yml` 是覆盖文件，用 `!reset` 把 base 里的 `build:` 清掉，只留 `image:`：
+
+```bash
+# 拉取 CI 镜像（包为 public，无需 docker login）
+docker compose -f docker-compose.yml -f docker-compose.image.yml pull backend frontend
+
+# 启动（mysql 仍用官方镜像 + initdb 脚本，数据卷不变）
+docker compose -f docker-compose.yml -f docker-compose.image.yml up -d
+```
+
+要复现某一次提交的产物，用完整 sha 指定 tag（CI 里打的是 40 位 sha，不是短 sha）：
+
+```bash
+IMAGE_TAG=97fdf2cdf26d6f59593099f3a04b9fefdc4e21ac \
+  docker compose -f docker-compose.yml -f docker-compose.image.yml pull
+IMAGE_TAG=97fdf2cdf26d6f59593099f3a04b9fefdc4e21ac \
+  docker compose -f docker-compose.yml -f docker-compose.image.yml up -d
+```
+
+两点说明：
+
+- **镜像可见性**：仓库是 public，但首次由 `GITHUB_TOKEN` 推送的 package 默认是 private，需要在 GitHub → Packages → 该包 → Package settings 里改成 public（本项目已改，匿名 `docker manifest inspect` 可直接读到）。保持 private 也可以，只是拉取前要 `echo $GITHUB_PAT | docker login ghcr.io -u <用户名> --password-stdin`，PAT 需带 `read:packages`。
+- **配置不入镜像**：`backend/.env`（LLM key 等）仍然由 compose 的 `env_file` 挂进去，镜像里没有密钥。
+
+未做的事：workflow 里没有 `deploy` job，即"自动部署到某台服务器"这一步没有实现。当前流水线定位是"验证 + 产出可交付镜像"，部署仍是手动 `pull && up -d`。
 
 ---
 
