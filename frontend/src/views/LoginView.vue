@@ -3,6 +3,7 @@ import { reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import AuthLayout from '../components/AuthLayout.vue'
+import CaptchaField from '../components/CaptchaField.vue'
 import { login } from '../api'
 import { useToast } from '../composables/useToast'
 import { useAuthStore } from '../stores/auth'
@@ -14,9 +15,13 @@ const toast = useToast()
 
 const form = reactive({
   username: typeof route.query.username === 'string' ? route.query.username : '',
-  password: ''
+  password: '',
+  captcha: ''
 })
 const loading = ref(false)
+// 懒触发：正常登录不显示验证码，连续失败后后端返回 428 才出现
+const needCaptcha = ref(false)
+const captchaRef = ref(null)
 
 async function submit() {
   const username = form.username.trim()
@@ -24,10 +29,19 @@ async function submit() {
     toast.error('请输入用户名和密码')
     return
   }
+  if (needCaptcha.value && form.captcha.length < 4) {
+    toast.error('请输入图中的 4 位验证码')
+    return
+  }
 
   loading.value = true
   try {
-    const data = await login({ username, password: form.password })
+    const data = await login({
+      username,
+      password: form.password,
+      captcha_id: needCaptcha.value ? (captchaRef.value?.getCaptchaId() ?? null) : null,
+      captcha_code: needCaptcha.value ? form.captcha : null
+    })
     auth.setAuth(data.token, username)
     toast.success('登录成功')
     const redirect =
@@ -36,7 +50,19 @@ async function submit() {
         : '/'
     router.replace(redirect)
   } catch (error) {
-    toast.error(error.message)
+    if (error.status === 428) {
+      needCaptcha.value = true
+      form.captcha = ''
+      toast.error(error.message)
+      // 组件刚挂载时会自动拉一张，稍后再刷新一次保证是新图
+      setTimeout(() => captchaRef.value?.refresh(), 0)
+    } else {
+      toast.error(error.message)
+      if (needCaptcha.value) {
+        form.captcha = ''
+        captchaRef.value?.refresh()
+      }
+    }
   } finally {
     loading.value = false
   }
@@ -76,6 +102,13 @@ async function submit() {
             placeholder="请输入密码"
           />
         </label>
+
+        <CaptchaField
+          v-if="needCaptcha"
+          ref="captchaRef"
+          v-model="form.captcha"
+          hint="连续登录失败，请完成验证码；看不清可点击图片刷新"
+        />
 
         <button class="btn btn-primary btn-block" type="submit" :disabled="loading">
           <span v-if="loading" class="spinner" />

@@ -3,6 +3,7 @@ import { reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
 import AuthLayout from '../components/AuthLayout.vue'
+import CaptchaField from '../components/CaptchaField.vue'
 import { register } from '../api'
 import { useToast } from '../composables/useToast'
 
@@ -12,9 +13,11 @@ const toast = useToast()
 const form = reactive({
   username: '',
   password: '',
-  confirm: ''
+  confirm: '',
+  captcha: ''
 })
 const loading = ref(false)
+const captchaRef = ref(null)
 
 async function submit() {
   const username = form.username.trim()
@@ -31,14 +34,26 @@ async function submit() {
     toast.error('两次输入的密码不一致')
     return
   }
+  if (form.captcha.length < 4) {
+    toast.error('请输入图中的 4 位验证码')
+    return
+  }
 
   loading.value = true
   try {
-    await register({ username, password: form.password })
+    await register({
+      username,
+      password: form.password,
+      captcha_id: captchaRef.value?.getCaptchaId() ?? null,
+      captcha_code: form.captcha
+    })
     toast.success('注册成功，请登录')
     router.replace({ name: 'login', query: { username } })
   } catch (error) {
     toast.error(error.message)
+    // 验证码一次性使用，失败后必须换一张
+    form.captcha = ''
+    captchaRef.value?.refresh()
   } finally {
     loading.value = false
   }
@@ -91,6 +106,8 @@ async function submit() {
             placeholder="请再次输入密码"
           />
         </label>
+
+        <CaptchaField ref="captchaRef" v-model="form.captcha" />
 
         <button class="btn btn-primary btn-block" type="submit" :disabled="loading">
           <span v-if="loading" class="spinner" />

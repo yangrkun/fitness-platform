@@ -9,3 +9,4 @@ python-jose[cryptography]==3.5.0
 bcrypt==5.1.0
 httpx==0.29.0
 chromadb==1.5.9
+pillow==11.1.0

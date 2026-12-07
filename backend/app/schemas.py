@@ -9,6 +9,8 @@ from .utils import fmt_dt
 class RegisterRequest(BaseModel):
     username: str = Field(..., max_length=50)
     password: str = Field(..., max_length=128)
+    captcha_id: str | None = Field(default=None, max_length=64)
+    captcha_code: str | None = Field(default=None, max_length=10)
 
     @field_validator("username")
     @classmethod
@@ -31,6 +33,8 @@ class RegisterRequest(BaseModel):
 class LoginRequest(BaseModel):
     username: str = Field(..., min_length=1, max_length=50)
     password: str = Field(..., min_length=1, max_length=128)
+    captcha_id: str | None = Field(default=None, max_length=64)
+    captcha_code: str | None = Field(default=None, max_length=10)
 
     @field_validator("username")
     @classmethod

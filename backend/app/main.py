@@ -13,7 +13,7 @@ from .config import settings
 from .database import Base, engine
 from .errors import AppError
 from .response import ok
-from .routers import chat, fitness_project, plan, user
+from .routers import captcha, chat, fitness_project, plan, user
 from .services.rag import seed_knowledge
 
 logging.basicConfig(
@@ -178,6 +178,7 @@ def health():
 
 
 app.include_router(user.router)
+app.include_router(captcha.router)
 app.include_router(fitness_project.router)
 app.include_router(chat.router)
 app.include_router(plan.router)

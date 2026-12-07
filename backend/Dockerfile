@@ -16,7 +16,7 @@ RUN apt-get update \
 COPY requirements.txt .
 # 国内网络直连 PyPI 经常超时，默认使用清华源；CI/海外可用 --build-arg 覆盖
 ARG PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
-RUN pip install -r requirements.txt -i ${PIP_INDEX_URL}
+RUN pip install --retries 5 --timeout 60 -r requirements.txt -i ${PIP_INDEX_URL}
 
 COPY . .
 

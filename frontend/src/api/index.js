@@ -1,5 +1,9 @@
 import http from './http'
 
+export function fetchCaptcha() {
+  return http.get('/captcha').then((res) => res.data.data)
+}
+
 export function register(payload) {
   return http.post('/user/register', payload).then((res) => res.data.data)
 }

@@ -64,6 +64,7 @@ sequenceDiagram
 - 首页“今日训练”大卡、当前自然周周历、项目切换和最近项目记忆
 - 计划页支持 `?week_start=` 查看指定周计划
 - 公共健身知识库 RAG；两阶段检索（向量召回 + LLM 重排，失败自动回退）；30 条离线评测集与报告
+- 图形验证码与登录风控：注册恒要求验证码；登录**连续失败 3 次**后才要求（懒触发），120 秒过期、一次性使用
 
 **明确不做**：数据图表、社区、视频、商城、硬件设备、食物拍照识别。
 
@@ -375,23 +376,24 @@ python -m scripts.eval_rag --top-k 4     # 只跑重排模式
 
 需要登录：`Authorization: Bearer {token}`。
 
-### 6.1 业务接口：13 个 + health
+### 6.1 业务接口：14 个 + health
 
 | # | 方法 | 路径 | 鉴权 | 说明 |
 | --- | --- | --- | --- | --- |
-| 1 | POST | `/api/user/register` | 否 | 注册 |
-| 2 | POST | `/api/user/login` | 否 | 登录 |
-| 3 | GET | `/api/fitness-project/list` | 是 | 项目列表 |
-| 4 | POST | `/api/fitness-project/create` | 是 | 创建项目 |
-| 5 | GET | `/api/fitness-project/{id}` | 是 | 项目详情 |
-| 6 | PUT | `/api/fitness-project/{id}` | 是 | 修改项目 |
-| 7 | DELETE | `/api/fitness-project/{id}` | 是 | 删除项目 |
-| 8 | GET | `/api/chat/history` | 是 | 对话历史 + references |
-| 9 | POST | `/api/chat/send` | 是 | 非流式 / `stream=true` 流式 |
-| 10 | POST | `/api/plan/generate` | 是 | 生成/覆盖周计划 |
-| 11 | GET | `/api/plan/current` | 是 | 最新计划或指定 `week_start` |
-| 12 | POST | `/api/plan/checkin` | 是 | 动作打卡 |
-| 13 | DELETE | `/api/plan/checkin` | 是 | 取消打卡 |
+| 1 | GET | `/api/captcha` | 否 | 获取图形验证码（base64 PNG，120 秒有效，一次性） |
+| 2 | POST | `/api/user/register` | 否 | 注册（必带验证码） |
+| 3 | POST | `/api/user/login` | 否 | 登录（连续失败 3 次后要求验证码） |
+| 4 | GET | `/api/fitness-project/list` | 是 | 项目列表 |
+| 5 | POST | `/api/fitness-project/create` | 是 | 创建项目 |
+| 6 | GET | `/api/fitness-project/{id}` | 是 | 项目详情 |
+| 7 | PUT | `/api/fitness-project/{id}` | 是 | 修改项目 |
+| 8 | DELETE | `/api/fitness-project/{id}` | 是 | 删除项目 |
+| 9 | GET | `/api/chat/history` | 是 | 对话历史 + references |
+| 10 | POST | `/api/chat/send` | 是 | 非流式 / `stream=true` 流式 |
+| 11 | POST | `/api/plan/generate` | 是 | 生成/覆盖周计划 |
+| 12 | GET | `/api/plan/current` | 是 | 最新计划或指定 `week_start` |
+| 13 | POST | `/api/plan/checkin` | 是 | 动作打卡 |
+| 14 | DELETE | `/api/plan/checkin` | 是 | 取消打卡 |
 | — | GET | `/api/health` | 否 | 健康检查 |
 
 ### 6.2 聊天
