@@ -70,6 +70,10 @@ export function getCurrentPlan(projectId, weekStart = null) {
     .then((res) => res.data.data)
 }
 
+export function getExercises() {
+  return http.get('/plan/exercises').then((res) => res.data.data.items)
+}
+
 export function addCheckin(itemId) {
   return http
     .post('/plan/checkin', { item_id: itemId })

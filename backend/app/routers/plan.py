@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from ..database import get_db
 from ..deps import get_current_user
 from ..errors import AppError
+from ..exercise_library import EXERCISES
 from ..models import User
 from ..response import ok
 from ..schemas import CheckinRequest, PlanGenerateRequest
@@ -21,6 +22,13 @@ from ..services.plan_service import (
 from ..services.project_service import get_owned_project
 
 router = APIRouter(prefix="/api/plan", tags=["训练计划"])
+
+
+@router.get("/exercises", summary="动作库：常见动作的做法与要点")
+def exercises(current_user: User = Depends(get_current_user)):
+    """前端「怎么做」弹层用；内容静态，按名称匹配。"""
+
+    return ok({"items": EXERCISES}, "查询成功")
 
 
 @router.post("/generate", summary="生成一周结构化训练计划")

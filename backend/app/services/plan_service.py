@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from ..errors import AppError, LLMError, RAGError
+from ..exercise_library import EXERCISE_NAMES
 from ..models import (
     FitnessProject,
     PlanCheckin,
@@ -27,14 +28,16 @@ PLAN_LLM_TIMEOUT = 120
 PLAN_MAX_TOKENS = 4096
 
 PLAN_INSTRUCTION = """你是健身教练。只输出一个 JSON 对象，不要解释、不要 Markdown 代码围栏、不要免责声明。
-结构：{{"week_start":"YYYY-MM-DD","days":[{{"day_index":0,"day_label":"周一","focus":"...","is_rest":false,"items":[{{"exercise":"...","sets":4,"reps":"8-10","rest_seconds":90,"note":"..."}}]}}, ... 共7个 ...]}}
+结构：{{"week_start":"YYYY-MM-DD","days":[{{"day_index":0,"day_label":"第1天","focus":"...","is_rest":false,"items":[{{"exercise":"...","sets":4,"reps":"8-10","rest_seconds":90,"note":"..."}}]}}, ... 共7个 ...]}}
 规则：
 1. days 恰好 7 个且 day_index 覆盖 0-6；
 2. 非休息日数量必须等于 {week_train_days}；
 3. 休息日 items 为空数组；
 4. 每个训练日 3-6 个动作；
 5. sets 1-10；rest_seconds 0-300；
-6. 结合用户的伤病与器械限制。
+6. 结合用户的伤病与器械限制；
+7. day_label 按顺序固定写 第1天、第2天……第7天，不要写星期几；
+8. exercise 只能从下面清单里选，直接写标准名，不要自造、不要加括号注释：{exercise_list}
 本周从 {week_start}（周一）开始，用户目标是 {goal}。"""
 
 RETRY_INSTRUCTION = """上一次输出没有通过结构校验：{error}
@@ -68,6 +71,7 @@ def build_plan_messages(
         week_train_days=project.week_train_days,
         week_start=week_start.isoformat(),
         goal=project.goal,
+        exercise_list="、".join(EXERCISE_NAMES),
     )
     if references:
         reference_block = "\n".join(
@@ -395,7 +399,9 @@ def _replace_plan(
         for day_order, day_payload in enumerate(payload.days):
             day = TrainingPlanDay(
                 day_index=day_payload.day_index,
-                day_label=day_payload.day_label,
+                # 不采用模型给的标签，统一按顺序生成「第 N 天」，
+                # 避免模型写「周一」与实际日期错位。
+                day_label=f"第 {day_payload.day_index + 1} 天",
                 focus=day_payload.focus,
                 is_rest=day_payload.is_rest,
                 sort_order=day_order,

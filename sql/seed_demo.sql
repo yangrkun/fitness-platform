@@ -6,13 +6,13 @@ INSERT INTO `user` (`id`, `username`, `password`, `create_time`) VALUES (4,'demo
 INSERT INTO `fitness_project` (`id`, `user_id`, `project_name`, `goal`, `height`, `weight`, `age`, `gender`, `fit_level`, `injury`, `equipment`, `week_train_days`, `diet_taboo`, `system_prompt`, `create_time`) VALUES (8,4,'增肌 12 周','增肌',175,70,28,'男','中级','无','哑铃、杠铃、可调 bench',4,'无','你是专属私人健身教练，当前健身项目：增肌 12 周\n用户基础档案：\n目标：增肌\n身高：175cm，体重：70kg，年龄：28，性别：男\n健身基础：中级\n伤病情况：无\n可用器械：哑铃、杠铃、可调 bench\n每周可训练天数：4\n饮食忌口&过敏：无\n\n规则：\n1. 所有训练、饮食方案必须贴合档案，规避伤病、忌口；\n2. 输出优先结构化排版，区分训练计划、饮食方案、注意事项；\n3. 参考检索到的健身知识库内容，动作描述标准；\n4. 每次方案附带安全提示：本方案仅作参考，不能替代医生、专业营养师；身体出现刺痛立刻停止训练；\n5. 支持用户随时调整计划、修改强度、更换动作；\n6. 回答简洁清晰，适配原型演示。','2026-12-04 10:31:20');
 INSERT INTO `fitness_project` (`id`, `user_id`, `project_name`, `goal`, `height`, `weight`, `age`, `gender`, `fit_level`, `injury`, `equipment`, `week_train_days`, `diet_taboo`, `system_prompt`, `create_time`) VALUES (9,4,'减脂 8 周','减脂',170,75,30,'女','初级','无','徒手、跑步机',3,'乳糖不耐受','你是专属私人健身教练，当前健身项目：减脂 8 周\n用户基础档案：\n目标：减脂\n身高：170cm，体重：75kg，年龄：30，性别：女\n健身基础：初级\n伤病情况：无\n可用器械：徒手、跑步机\n每周可训练天数：3\n饮食忌口&过敏：乳糖不耐受\n\n规则：\n1. 所有训练、饮食方案必须贴合档案，规避伤病、忌口；\n2. 输出优先结构化排版，区分训练计划、饮食方案、注意事项；\n3. 参考检索到的健身知识库内容，动作描述标准；\n4. 每次方案附带安全提示：本方案仅作参考，不能替代医生、专业营养师；身体出现刺痛立刻停止训练；\n5. 支持用户随时调整计划、修改强度、更换动作；\n6. 回答简洁清晰，适配原型演示。','2026-12-04 10:31:22');
 INSERT INTO `training_plan` (`id`, `project_id`, `week_start`, `week_label`, `goal_snapshot`, `raw_json`, `created_at`) VALUES (15,8,'2026-11-30','11/30 - 12/06','增肌','{\"week_start\":\"2026-11-30\",\"days\":[{\"day_index\":0,\"day_label\":\"周一\",\"focus\":\"上肢推（胸、肩、肱三头）\",\"is_rest\":false,\"items\":[{\"exercise\":\"杠铃平板卧推\",\"sets\":4,\"reps\":\"6-10\",\"rest_seconds\":120,\"note\":\"全程控制，离心2-3秒，保留1-2次余力，肩胛稳定下沉\"},{\"exercise\":\"哑铃上斜卧推\",\"sets\":3,\"reps\":\"8-12\",\"rest_seconds\":90,\"note\":\"角度约30度，下放到胸上沿，避免肩前顶\"},{\"exercise\":\"坐姿哑铃肩推\",\"sets\":3,\"reps\":\"8-12\",\"rest_seconds\":90,\"note\":\"核心收紧，手腕中立，肘部略前于身体\"},{\"exercise\":\"哑铃侧平举\",\"sets\":3,\"reps\":\"12-15\",\"rest_seconds\":60,\"note\":\"小重量，肘微屈，抬至肩高即可，不借助摆动\"},{\"exercise\":\"绳索或哑铃臂屈伸\",\"sets\":3,\"reps\":\"10-15\",\"rest_seconds\":60,\"note\":\"肘部固定，顶端不完全锁死，感受肱三头收缩\"}]},{\"day_index\":1,\"day_label\":\"周二\",\"focus\":\"休息与恢复\",\"is_rest\":true,\"items\":[]},{\"day_index\":2,\"day_label\":\"周三\",\"focus\":\"下肢（股四头、臀、腘绳肌）\",\"is_rest\":false,\"items\":[{\"exercise\":\"杠铃深蹲\",\"sets\":4,\"reps\":\"6-10\",\"rest_seconds\":150,\"note\":\"脚掌三点压实，膝盖与脚尖同向，不塌腰不憋气\"},{\"exercise\":\"罗马尼亚硬拉\",\"sets\":3,\"reps\":\"8-10\",\"rest_seconds\":120,\"note\":\"髋主导发力，杠铃贴身，感受腘绳肌拉伸，背部中立\"},{\"exercise\":\"保加利亚分腿蹲（哑铃）\",\"sets\":3,\"reps\":\"10-12/侧\",\"rest_seconds\":90,\"note\":\"支撑稳定，前腿膝盖不内扣，先做轻重量\"},{\"exercise\":\"哑铃负重提踵\",\"sets\":3,\"reps\":\"12-15\",\"rest_seconds\":60,\"note\":\"全幅度，底部停顿1秒，顶端收紧\"},{\"exercise\":\"平板支撑\",\"sets\":3,\"reps\":\"40-60秒\",\"rest_seconds\":60,\"note\":\"臀腹收紧，不塌腰不耸肩，呼吸保持顺畅\"}]},{\"day_index\":3,\"day_label\":\"周四\",\"focus\":\"休息与恢复\",\"is_rest\":true,\"items\":[]},{\"day_index\":4,\"day_label\":\"周五\",\"focus\":\"上肢拉（背、后肩、肱二头）\",\"is_rest\":false,\"items\":[{\"exercise\":\"杠铃俯身划船\",\"sets\":4,\"reps\":\"6-10\",\"rest_seconds\":120,\"note\":\"髋部铰链稳定背部中立，拉向下腹，肩胛主动后收\"},{\"exercise\":\"单臂哑铃划船\",\"sets\":3,\"reps\":\"8-12/侧\",\"rest_seconds\":90,\"note\":\"以长凳支撑，避免躯干旋转，肘贴近身体\"},{\"exercise\":\"哑铃仰卧上拉\",\"sets\":3,\"reps\":\"10-12\",\"rest_seconds\":90,\"note\":\"控制幅度，感受背阔肌拉伸，肩部不适则停止\"},{\"exercise\":\"哑铃俯身后束飞鸟\",\"sets\":3,\"reps\":\"12-15\",\"rest_seconds\":60,\"note\":\"小重量，肘微屈，避免借力甩动\"},{\"exercise\":\"哑铃弯举\",\"sets\":3,\"reps\":\"10-12\",\"rest_seconds\":60,\"note\":\"肘部固定不前后晃，离心阶段放慢\"}]},{\"day_index\":5,\"day_label\":\"周六\",\"focus\":\"全身辅助与核心（弱项加强）\",\"is_rest\":false,\"items\":[{\"exercise\":\"哑铃高脚杯深蹲\",\"sets\":3,\"reps\":\"10-12\",\"rest_seconds\":90,\"note\":\"作为深蹲技术补充，全幅度、节奏平稳\"},{\"exercise\":\"哑铃地板卧推\",\"sets\":3,\"reps\":\"10-12\",\"rest_seconds\":90,\"note\":\"手肘轻触地面即推起，保护肩关节\"},{\"exercise\":\"哑铃耸肩\",\"sets\":3,\"reps\":\"12-15\",\"rest_seconds\":60,\"note\":\"垂直上提，顶端停顿，不绕肩\"},{\"exercise\":\"哑铃农夫行走\",\"sets\":3,\"reps\":\"30-40米\",\"rest_seconds\":90,\"note\":\"躯干直立，肩胛稳定，握紧不憋气\"},{\"exercise\":\"悬垂举腿或卷腹\",\"sets\":3,\"reps\":\"10-15\",\"rest_seconds\":60,\"note\":\"腰椎贴稳，避免借力摆动，控制离心\"}]},{\"day_index\":6,\"day_label\":\"周日\",\"focus\":\"休息与恢复\",\"is_rest\":true,\"items\":[]}]}','2026-12-04 10:31:39');
-INSERT INTO `training_plan_day` (`id`, `plan_id`, `day_index`, `day_label`, `focus`, `is_rest`, `sort_order`) VALUES (99,15,0,'周一','上肢推（胸、肩、肱三头）',0,0);
-INSERT INTO `training_plan_day` (`id`, `plan_id`, `day_index`, `day_label`, `focus`, `is_rest`, `sort_order`) VALUES (100,15,1,'周二','休息与恢复',1,1);
-INSERT INTO `training_plan_day` (`id`, `plan_id`, `day_index`, `day_label`, `focus`, `is_rest`, `sort_order`) VALUES (101,15,2,'周三','下肢（股四头、臀、腘绳肌）',0,2);
-INSERT INTO `training_plan_day` (`id`, `plan_id`, `day_index`, `day_label`, `focus`, `is_rest`, `sort_order`) VALUES (102,15,3,'周四','休息与恢复',1,3);
-INSERT INTO `training_plan_day` (`id`, `plan_id`, `day_index`, `day_label`, `focus`, `is_rest`, `sort_order`) VALUES (103,15,4,'周五','上肢拉（背、后肩、肱二头）',0,4);
-INSERT INTO `training_plan_day` (`id`, `plan_id`, `day_index`, `day_label`, `focus`, `is_rest`, `sort_order`) VALUES (104,15,5,'周六','全身辅助与核心（弱项加强）',0,5);
-INSERT INTO `training_plan_day` (`id`, `plan_id`, `day_index`, `day_label`, `focus`, `is_rest`, `sort_order`) VALUES (105,15,6,'周日','休息与恢复',1,6);
+INSERT INTO `training_plan_day` (`id`, `plan_id`, `day_index`, `day_label`, `focus`, `is_rest`, `sort_order`) VALUES (99,15,0,'第 1 天','上肢推（胸、肩、肱三头）',0,0);
+INSERT INTO `training_plan_day` (`id`, `plan_id`, `day_index`, `day_label`, `focus`, `is_rest`, `sort_order`) VALUES (100,15,1,'第 2 天','休息与恢复',1,1);
+INSERT INTO `training_plan_day` (`id`, `plan_id`, `day_index`, `day_label`, `focus`, `is_rest`, `sort_order`) VALUES (101,15,2,'第 3 天','下肢（股四头、臀、腘绳肌）',0,2);
+INSERT INTO `training_plan_day` (`id`, `plan_id`, `day_index`, `day_label`, `focus`, `is_rest`, `sort_order`) VALUES (102,15,3,'第 4 天','休息与恢复',1,3);
+INSERT INTO `training_plan_day` (`id`, `plan_id`, `day_index`, `day_label`, `focus`, `is_rest`, `sort_order`) VALUES (103,15,4,'第 5 天','上肢拉（背、后肩、肱二头）',0,4);
+INSERT INTO `training_plan_day` (`id`, `plan_id`, `day_index`, `day_label`, `focus`, `is_rest`, `sort_order`) VALUES (104,15,5,'第 6 天','全身辅助与核心（弱项加强）',0,5);
+INSERT INTO `training_plan_day` (`id`, `plan_id`, `day_index`, `day_label`, `focus`, `is_rest`, `sort_order`) VALUES (105,15,6,'第 7 天','休息与恢复',1,6);
 INSERT INTO `training_plan_item` (`id`, `day_id`, `exercise`, `sets`, `reps`, `rest_seconds`, `note`, `sort_order`) VALUES (253,99,'杠铃平板卧推',4,'6-10',120,'全程控制，离心2-3秒，保留1-2次余力，肩胛稳定下沉',0);
 INSERT INTO `training_plan_item` (`id`, `day_id`, `exercise`, `sets`, `reps`, `rest_seconds`, `note`, `sort_order`) VALUES (254,99,'哑铃上斜卧推',3,'8-12',90,'角度约30度，下放到胸上沿，避免肩前顶',1);
 INSERT INTO `training_plan_item` (`id`, `day_id`, `exercise`, `sets`, `reps`, `rest_seconds`, `note`, `sort_order`) VALUES (255,99,'坐姿哑铃肩推',3,'8-12',90,'核心收紧，手腕中立，肘部略前于身体',2);
@@ -45,4 +45,22 @@ INSERT INTO `plan_checkin` (`id`, `item_id`, `completed_at`) VALUES (9,254,'2026
 INSERT INTO `plan_checkin` (`id`, `item_id`, `completed_at`) VALUES (10,256,'2026-12-04 10:31:39');
 INSERT INTO `plan_checkin` (`id`, `item_id`, `completed_at`) VALUES (11,255,'2026-12-04 10:31:39');
 INSERT INTO `plan_checkin` (`id`, `item_id`, `completed_at`) VALUES (12,263,'2026-12-04 10:40:13');
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                
+
+-- 把演示计划平移到「导入当天的自然周」。
+-- 导出时那一周是 2026-11-30，直接照搬会让首页"今日训练"永远显示空态、
+-- 也让"有打卡再生成返回 409"这条演示链路失效，所以这里按导入日期重算。
+-- raw_json 里的 week_start 一起替换，保持快照与列值一致。
+UPDATE `training_plan`
+SET
+  `week_start` = DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY),
+  `week_label` = CONCAT(
+    DATE_FORMAT(DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY), '%m/%d'),
+    ' - ',
+    DATE_FORMAT(DATE_ADD(DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY), INTERVAL 6 DAY), '%m/%d')
+  ),
+  `raw_json` = REPLACE(
+    `raw_json`,
+    '2026-11-30',
+    DATE_FORMAT(DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY), '%Y-%m-%d')
+  )
+WHER                     
