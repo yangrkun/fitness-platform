@@ -1,0 +1,131 @@
+# AGENTS.md · 项目交接说明
+
+> 这份文件是给**任何接手本项目的 AI 编码助手**看的。读完它再动代码，能省掉 90% 的摸索。
+> 最后更新：2026-12-09（信息架构改造 P1 完成之后）。
+> 改完任何一批功能，请顺手更新本文件里的「当前进度」和「接口/数据表」两节。
+
+---
+
+## 0. 一句话定位
+
+AI 健身教练（Web + 可装到桌面）：用户描述目标与条件 → 大模型基于 RAG 知识库对话 → 生成结构化周训练计划 → 打卡记录进度。现在正在把它从「单用户工具」扩成「带社区的 App」。
+
+演示账号：`demo / FitDemo2026!`
+
+---
+
+## 1. 三分钟跑起来
+
+```bash
+# 全部在 WSL 里执行（Windows 本机没有 docker.exe）
+docker compose up -d --build          # mysql:3308 / backend:8001 / frontend:8081
+docker compose ps                     # 三个容器应为 healthy / Up
+```
+
+- 打开 http://localhost:8081
+- 后端测试：`cd backend && ./.venv/Scripts/python.exe -m pytest tests -q`（Windows）或容器内 `pytest`
+- 首次启动会执行 `sql/init.sql` + `sql/seed_demo.sql`，**数据全自动恢复**；`docker compose down -v` 后重来约 44 秒
+
+---
+
+## 2. 技术栈与目录
+
+Vue3 + Vite（前端）｜FastAPI + SQLAlchemy（后端）｜MySQL 8（业务数据）｜Chroma（RAG 知识库）｜Docker Compose
+
+```
+backend/app/
+  main.py            FastAPI 入口
+  models.py          8 张表的 ORM 定义
+  routers/           user / captcha / fitness_project / chat / plan / llm
+  services/          业务逻辑（plan_service 里是提示词与落库）
+  exercise_library.py  37 条动作库（名称/别名/步骤/要点/常见错误）
+frontend/src/
+  views/             HomeView 首页、ProjectListView 项目、ChatView 对话、PlanView 计划、
+                     CommunityView 社区（暂为空壳）、ProfileView 我的、LegalView 协议、
+                     LoginView / RegisterView
+  components/        TabBar 底部导航、LegalGate 首启协议弹窗、ProjectFormModal、CaptchaField、ToastHost、ConfirmDialog
+  router/index.js    路由 + 登录拦截
+  api/index.js       所有接口封装（统一 res.data.data 取数）
+sql/                 init.sql 建表、seed_demo.sql 演示数据
+docs/                答辩稿等，**已加入 .git/info/exclude，不进 git**
+```
+
+---
+
+## 3. 数据模型（8 张表）
+
+| 表 | 关键字段 | 说明 |
+|---|---|---|
+| user | username, password_hash | 密码不可逆哈希 |
+| fitness_project | user_id, project_name, goal, profile_json | 一个项目一套档案与对话记忆 |
+| chat_history | project_id, role, content, created_at | 支持 `before_id` 分页 |
+| training_plan | project_id, week_start | 一周一份 |
+| training_plan_day | plan_id, day_index, day_label, focus, is_rest | **day_label 由服务端生成「第 N 天」** |
+| training_plan_item | day_id, exercise, sets, reps, rest_seconds, completed | 动作条目 |
+| plan_checkin | item_id, checked_at | 打卡 |
+| llm_call_log | tokens, cost, latency | 成本统计，`/api/llm/stats` |
+
+---
+
+## 4. 接口
+
+统一前缀 `/api`，除登录/注册/验证码外都要 `Authorization: Bearer <token>`。
+
+- 账号：`POST /user/register`、`POST /user/login`（**返回 `data.token`**）、`GET /captcha`
+- 项目：`GET /fitness-project/list`、`POST /fitness-project/create`、`GET|PUT|DELETE /fitness-project/{id}`
+- 对话：`POST /chat/send`（SSE 流式）、`GET /chat/history?project_id&limit&before_id`
+- 计划：`POST /plan/generate`、`GET /plan/current?project_id&week_start`、`GET /plan/exercises`、`POST|DELETE /plan/checkin`
+- 统计：`GET /llm/stats?days=1..30`、`GET /health`
+
+---
+
+## 5. 几个别踩坏的地方
+
+1. **计划日标签**：提示词里已禁止写星期几，落库时 `day_label` 由 `day_index` 强制生成「第 N 天」。前端再用 `week_start + day_index` 算真实日期与「今天」徽章。别改回让模型自由发挥。
+2. **动作名必须受控**：提示词里锁定了 `exercise_library.py` 的 37 个动作名。模型自由命名会导致前端「怎么做」匹配不上。
+3. **SSE 流式**：`/chat/send` 是 `text/event-stream`，nginx 那段 `proxy_buffering off` 不能删，否则前端看不到逐字输出。
+4. **RAG 两阶段**：先向量召回，再用 LLM 重排（阈值 0.70 已否决，重排分 0.90 可用）。改检索请先看 `services/` 里的阈值常量。
+5. **登录态**：前端存 `fitness_token` / `fitness_username`（localStorage），401 自动跳登录页。
+6. **中文写库**：用 `docker exec fitness-mysql mysql --default-character-set=utf8mb4 ...`，**漏掉这个参数中文会变乱码**（已踩过）。
+
+---
+
+## 6. 前端信息架构（2026-12 改造）
+
+- 底部 4 个 Tab：首页 `/`、教练（跳最近项目对话）、社区 `/community`、我的 `/me`
+- Tab 只在 `meta.tab: true` 的页面显示；聊天页、计划页、登录注册、协议页不显示
+- 项目列表迁到 `/projects`，仍保留旧的「今日训练」看板（**与首页重复，属已知遗留，P2 清理**）
+- PWA：`public/manifest.webmanifest` + `sw.js`（只缓存外壳，不缓存 JS/CSS）+ `icons/`。nginx 对 `/sw.js` 设 `no-cache`
+- 我的页面统计只算「当前项目」，与首页数字保持一致
+
+---
+
+## 7. 当前进度与下一步
+
+**已完成**：登录注册 + 图形验证码（懒触发风控）、项目 CRUD、SSE 流式对话、两阶段 RAG、结构化周计划、动作库与「怎么做」弹层、打卡、历史分页、LLM 成本统计、69 条接口测试、GitHub Actions CI、CI 镜像本地运行、底部 Tab + 首页 + 我的 + 协议页 + PWA。
+
+**下一步（P2）**：个人主页 + 动态（发图文、社区流、点赞评论、图片上传）。再往后：P3 训练方案（发布/解锁演示）、P4 关注 + 私信（3 秒轮询，不做 WebSocket）、P5 地图找场馆 + Mock 验证码登录、P6 seed 全量演示数据 + 权限校验 + 测试补齐。
+
+**已确认的产品决策（别自己改回去）**
+
+- 不做教练/用户身份区分，所有用户都能发布内容（像短视频的创作者与观众）
+- 支付是死的：可标价、有「解锁」按钮，点了提示「演示环境，未接入支付」
+- 不接真实短信、不接微信/QQ 登录（个人主体拿不到资质）
+- 私信用轮询，不引入 WebSocket
+- 目标是「按上架标准做、能跑能演示」，不真的上架
+
+---
+
+## 8. 工程约定
+
+- 演示数据一律进 `sql/seed_demo.sql`，**不许手动点出来**，否则 `down -v` 就没了
+- 一批功能一个 commit，推上去等 CI 绿再开下一批
+- 后端新增接口要补 pytest（当前 69 条）
+- 响应式优先：主要使用场景是手机，CSS 断点参考 640 / 720 / 900
+- `docs/` 不进 git（答辩材料个人向）
+
+---
+
+## 9. 演示时的红线
+
+不要说「用了微服务/Redis/消息队列」（没有）；不要说是真实支付/真实短信（是演示）；不要把「大模型对话」当亮点讲（这是基础项）；别承诺未实现的功能。
