@@ -487,18 +487,18 @@ function onKeydown(event) {
 }
 
 function goBack() {
-  router.push({ name: 'projects' })
+  router.push({ name: 'home' })
 }
 </script>
 
 <template>
   <div class="chat-page">
     <header class="chat-topbar">
-      <button class="icon-btn back-btn" type="button" aria-label="返回项目列表" @click="goBack">
+      <button class="icon-btn back-btn" type="button" aria-label="返回首页" @click="goBack">
         <svg width="18" height="18" viewBox="0 0 20 20" fill="none">
           <path d="M11.5 4 6 10l5.5 6M6.4 10h8.4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
         </svg>
-        <span class="back-text">项目列表</span>
+        <span class="back-text">首页</span>
       </button>
 
       <div class="chat-title">

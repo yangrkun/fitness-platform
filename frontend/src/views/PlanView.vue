@@ -190,7 +190,7 @@ async function loadExercises() {
 loadExercises()
 
 function goBack() {
-  router.push({ name: 'projects' })
+  router.push({ name: 'home' })
 }
 
 async function reloadCurrentPlan() {
@@ -337,11 +337,11 @@ function cancelForceRegenerate() {
 <template>
   <div class="plan-page">
     <header class="plan-topbar">
-      <button class="icon-btn back-btn" type="button" aria-label="返回项目列表" @click="goBack">
+      <button class="icon-btn back-btn" type="button" aria-label="返回首页" @click="goBack">
         <svg width="18" height="18" viewBox="0 0 20 20" fill="none">
           <path d="M11.5 4 6 10l5.5 6M6.4 10h8.4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
         </svg>
-        <span class="back-text">项目列表</span>
+        <span class="back-text">首页</span>
       </button>
 
       <div class="plan-title">
@@ -377,7 +377,7 @@ function cancelForceRegenerate() {
         <h2>计划加载失败</h2>
         <p>{{ loadError }}</p>
         <div class="error-actions">
-          <button class="btn btn-ghost" type="button" @click="goBack">返回项目列表</button>
+          <button class="btn btn-ghost" type="button" @click="goBack">返回首页</button>
           <button class="btn btn-primary" type="button" @click="loadPage">重新加载</button>
         </div>
       </div>

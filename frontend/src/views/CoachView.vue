@@ -224,9 +224,10 @@ async function confirmUnpublish() {
                 v-if="plan.is_public"
                 class="btn btn-ghost btn-sm"
                 type="button"
+                title="取消公开，方案市场里将不再显示"
                 @click="askUnpublish(plan)"
               >
-                已下架
+                下架
               </button>
               <button
                 v-else
