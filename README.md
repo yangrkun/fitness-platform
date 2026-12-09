@@ -1,6 +1,6 @@
 # 燃动 FitCoach · AI 私人健身教练
 
-前后端分离的健身 Web 原型：用户注册登录后可创建多个互相隔离的健身项目；每个项目有独立档案、自动生成的 `system_prompt`、独立对话历史、结构化周训练计划和打卡进度。
+前后端分离的健身 Web 原型：用户注册登录后可创建多个互相隔离的健身项目；每个项目有独立档案、自动生成的 `system_prompt`、独立对话历史、结构化周训练计划和打卡进度。P2 起增加了社区：个人主页、图文动态、点赞与评论。
 
 AI 对话链路为 **RAG 健身知识库检索 + 外部 LLM**，并支持流式输出；计划生成使用严格 JSON 校验，首页提供“今日训练”和周历。
 
@@ -16,7 +16,7 @@ AI 对话链路为 **RAG 健身知识库检索 + 外部 LLM**，并支持流式�
 flowchart LR
     U[浏览器<br/>Vue3 + Vite] -->|HTTP / SSE| N[nginx<br/>静态资源 + /api 反代]
     N -->|/api| F[FastAPI<br/>:8001]
-    F -->|SQLAlchemy 2.x| M[(MySQL 8<br/>7 张表)]
+    F -->|SQLAlchemy 2.x| M[(MySQL 8<br/>12 张表)]
     F -->|向量召回 + LLM 重排| C[(Chroma<br/>健身知识库)]
     F -->|chat/completions<br/>embeddings| L[外部 LLM / 向量服务]
     F -. 镜像自动发布 .-> G[GHCR]
@@ -66,8 +66,11 @@ sequenceDiagram
 - 公共健身知识库 RAG；两阶段检索（向量召回 + LLM 重排，失败自动回退）；30 条离线评测集与报告
 - 图形验证码与登录风控：注册恒要求验证码；登录**连续失败 3 次**后才要求（懒触发），120 秒过期、一次性使用
 - 模型调用成本与耗时统计：每次调用落 `llm_call_log`，聊天页显示单条耗时/token 与今日累计
+- 社区动态流：发图文（最多 9 张图）、点赞（幂等）、评论、删除自己的动态/评论
+- 个人主页 `/u/:userId`：昵称、头像、简介、动态数、获赞数；本人可见本周打卡与项目数，可改资料
+- 图片上传：本地磁盘 + `/api/uploads/` 静态访问，后端统一转 JPEG、长边 1600、单张 5MB
 
-**明确不做**：数据图表、社区、视频、商城、硬件设备、食物拍照识别。
+**明确不做**：数据图表、视频、商城、硬件设备、食物拍照识别。
 
 ---
 
@@ -95,13 +98,15 @@ fitness-platform/
 │   │   ├── schemas.py              # 请求参数 / 计划结构校验
 │   │   ├── security.py             # bcrypt + JWT
 │   │   ├── deps.py                 # Bearer Token 鉴权
-│   │   ├── routers/                # user / fitness_project / chat / plan
+│   │   ├── routers/                # user / fitness_project / chat / plan / post / upload
 │   │   ├── services/
 │   │   │   ├── prompt_builder.py   # system_prompt 模板
 │   │   │   ├── llm_client.py       # Chat / 流式 Chat 客户端
 │   │   │   ├── rag.py              # Chroma 入库、检索、证据
 │   │   │   ├── chat_service.py     # 聊天、历史清洗、免责声明
 │   │   │   ├── plan_service.py     # 计划生成、校验、打卡、进度
+│   │   │   ├── post_service.py     # 动态、点赞、评论
+│   │   │   ├── profile_service.py  # 个人主页资料与统计
 │   │   │   └── project_service.py  # 项目归属校验
 │   │   └── knowledge/              # 公共健身知识库种子
 │   ├── scripts/
@@ -117,7 +122,7 @@ fitness-platform/
 │   │   ├── components/             # 弹窗、Toast、布局
 │   │   ├── router/                 # 路由与登录守卫
 │   │   ├── stores/                 # Pinia 登录态
-│   │   └── views/                  # 登录 / 项目列表 / PlanView / ChatView
+│   │   └── views/                  # 登录 / 项目列表 / PlanView / ChatView / 社区 / 动态详情 / 个人主页
 │   ├── nginx.conf
 │   ├── package.json
 │   ├── package-lock.json
@@ -161,7 +166,7 @@ docker compose logs -f backend
 - 后端 API 文档：<http://localhost:8001/docs>
 - 健康检查：<http://localhost:8001/api/health>
 
-**演示账号**：`demo / FitDemo2026!`。空库首次启动时，`docker-entrypoint-initdb.d` 会按顺序执行 `sql/init.sql`（建表）和 `sql/seed_demo.sql`（演示数据：demo 账号、两个项目、一周计划 7 天 20 个动作、4 条打卡、8 条历史对话）。也就是说 `docker compose down -v` 之后重建，演示数据会自动回来，不需要手工造数据。脚本最后会把这份计划的 `week_start` 平移到**导入当天的自然周**（`raw_json` 里的快照一起替换），这样首页“今日训练”一定是有内容的四态、`本周 4/20` 的进度条可见，且“已有打卡再生成返回 409”这条链路随时能演示，不会因为跨周变成空态。
+**演示账号**：`demo / FitDemo2026!`。空库首次启动时，`docker-entrypoint-initdb.d` 会按顺序执行 `sql/init.sql`（建表）和 `sql/seed_demo.sql`（演示数据：demo 账号、两个项目、一周计划 7 天 20 个动作、4 条打卡、8 条历史对话；社区另有 `demo / kai / lin` 三个账号的主页、5 条动态、6 个赞、5 条评论，动态时间按导入时间往前推）。也就是说 `docker compose down -v` 之后重建，演示数据会自动回来，不需要手工造数据。脚本最后会把这份计划的 `week_start` 平移到**导入当天的自然周**（`raw_json` 里的快照一起替换），这样首页“今日训练”一定是有内容的四态、`本周 4/20` 的进度条可见，且“已有打卡再生成返回 409”这条链路随时能演示，不会因为跨周变成空态。
 
 后端启动时会：
 
@@ -220,6 +225,9 @@ VITE_DEV_API_TARGET=http://127.0.0.1:8001 npm run dev
 | `EMBEDDING_MODEL` | RAG 必填 | Embedding 模型名 |
 | `CHROMA_PERSIST_DIR` | 否 | 默认 `./data/chroma` |
 | `CHROMA_COLLECTION` | 否 | 默认 `fitness_knowledge` |
+| `UPLOAD_DIR` | 否 | 动态图片目录，默认 `./data/uploads`；Docker 用 `/app/data/uploads` |
+| `UPLOAD_MAX_MB` | 否 | 单张图片上限，默认 5MB |
+| `UPLOAD_MAX_SIDE` | 否 | 压缩后长边像素，默认 1600 |
 | `RAG_TOP_K` | 否 | 检索片段数，默认 4 |
 | `RAG_RECALL_K` | 否 | 重排前的候选数，默认 10 |
 | `RAG_RERANK_ENABLED` | 否 | 是否启用 LLM 重排，默认 `true` |
@@ -240,7 +248,8 @@ VITE_DEV_API_TARGET=http://127.0.0.1:8001 npm run dev
 ALTER TABLE chat_history ADD COLUMN references_json TEXT NULL;
 ```
 
-- `sql/init.sql` 已包含该列和全部 7 张表，适用于全新数据库。
+- `sql/init.sql` 已包含该列和全部 12 张表，适用于全新数据库。
+- P2 新增的 `user_profile / post / post_like / post_comment` 由后端启动时的 `create_all` 自动补建，已有库不用手工 ALTER；但**演示动态不会自动出现**（initdb 只跑一次），想在新功能下看到内容，可手工执行 `sql/seed_demo.sql` 里「社区演示数据」那一段，或直接自己发一条。
 - 没有迁移框架；以后的字段变更仍需手动 SQL。
 
 ---
@@ -258,6 +267,10 @@ ALTER TABLE chat_history ADD COLUMN references_json TEXT NULL;
 | `training_plan_day` | 7 天计划日，`UNIQUE(plan_id, day_index)` |
 | `training_plan_item` | 训练动作，挂 `day_id` |
 | `plan_checkin` | 打卡，`UNIQUE(item_id)` |
+| `user_profile` | 主页资料（昵称/头像/简介），`UNIQUE(user_id)` |
+| `post` | 社区动态，含 `images_json`、`like_count`、`comment_count` |
+| `post_like` | 点赞，`UNIQUE(post_id, user_id)` |
+| `post_comment` | 评论 |
 | `llm_call_log` | 每次模型调用的场景、token、耗时，用于成本统计 |
 
 外键级联：
@@ -267,6 +280,9 @@ user -> fitness_project -> chat_history
                        -> training_plan -> training_plan_day
                                         -> training_plan_item
                                         -> plan_checkin
+     -> user_profile
+     -> post -> post_like
+             -> post_comment
 ```
 
 - 删除项目会删除该项目的对话、计划、计划日和动作、打卡。
@@ -378,7 +394,7 @@ python -m scripts.eval_rag --top-k 4     # 只跑重排模式
 
 需要登录：`Authorization: Bearer {token}`。
 
-### 6.1 业务接口：15 个 + health
+### 6.1 业务接口：28 个 + health
 
 | # | 方法 | 路径 | 鉴权 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -397,6 +413,19 @@ python -m scripts.eval_rag --top-k 4     # 只跑重排模式
 | 13 | POST | `/api/plan/checkin` | 是 | 动作打卡 |
 | 14 | DELETE | `/api/plan/checkin` | 是 | 取消打卡 |
 | 15 | GET | `/api/llm/stats` | 是 | 模型调用量与 token 消耗统计（`days` 1–30） |
+| 16 | GET | `/api/post/list` | 是 | 动态流（`user_id`/`before_id` 可选，`limit` 1–50） |
+| 17 | GET | `/api/post/detail/{id}` | 是 | 动态详情 |
+| 18 | POST | `/api/post/create` | 是 | 发布动态（文字 + 最多 9 张图） |
+| 19 | DELETE | `/api/post/{id}` | 是 | 删除自己的动态 |
+| 20 | POST | `/api/post/like` | 是 | 点赞（幂等） |
+| 21 | DELETE | `/api/post/like?post_id=` | 是 | 取消点赞 |
+| 22 | GET | `/api/post/comment/list` | 是 | 评论列表（`before_id` 翻更早） |
+| 23 | POST | `/api/post/comment` | 是 | 发表评论（≤300 字） |
+| 24 | DELETE | `/api/post/comment/{id}` | 是 | 删除评论（本人或动态作者） |
+| 25 | POST | `/api/upload/image` | 是 | 上传图片（multipart 字段 `file`） |
+| 26 | GET | `/api/user/profile` | 是 | 我的主页资料与统计 |
+| 27 | PUT | `/api/user/profile` | 是 | 修改昵称/简介/头像 |
+| 28 | GET | `/api/user/{id}/profile` | 是 | 他人主页（不含训练数据） |
 | — | GET | `/api/health` | 否 | 健康检查 |
 
 ### 6.2 聊天
@@ -558,7 +587,7 @@ DELETE /api/plan/checkin?item_id=1
 - 前端：Node **20**，`npm ci --no-audit --no-fund`，`npm run build`
 - Docker：构建 `./backend` 与 `./frontend` 镜像，**推送到 GHCR**（`ghcr.io/yangrkun/fitness-platform-backend` / `-frontend`），每次打两个 tag：`:latest` 和 `:<完整 commit sha>`
 
-单测集中在 `backend/tests/`，共 **69 条**，分三层：
+单测集中在 `backend/tests/`，共 **84 条**，分五组：
 
 - `test_core_logic.py`（26 条，纯函数）：
   - `estimate_tokens` / `build_history_messages`：中文与英文的 token 折算、预算裁剪边界、最近 N 条必留、assistant 历史里的免责声明剥离
@@ -568,6 +597,7 @@ DELETE /api/plan/checkin?item_id=1
 - `test_captcha.py`（11 条）：PNG 生成、易混字符排除、一次性消费、过期、失败计数阈值与窗口
 - `test_api.py`（24 条，接口层）：用 `TestClient` 打真实路由，数据库换成临时 SQLite（`tests/conftest.py` 里替换 `get_db` 依赖），欢迎语打桩，全程不连 MySQL、不外呼模型。覆盖 401 未登录/假 token、跨用户 404、注册缺验证码/错验证码/重复用户名、登录 400→428 的懒触发阈值、带验证码登录后计数清零、项目 CRUD 与级联删除、计划 409 覆盖保护、进度计算、对话历史顺序
 - `test_metrics.py`（6 条）：`record_llm_call` 落库字段与 `estimated` 标记、写库失败不影响主流程、`summarize` 按场景聚合、7 天窗口外数据被排除、`/api/llm/stats` 需登录、`days=90` 返回 400。测试把 `metrics._session_factory` 指向临时 SQLite，统计逻辑本身也在覆盖范围内
+- `test_social.py`（15 条）：空动态拒绝、外链图片拒绝、9 张上限、动态流倒序与 `before_id`/`user_id` 过滤、点赞幂等与取消、评论顺序与计数、越权删动态/评论 404、主页默认资料与改资料、他人主页不泄露训练数据、上传转 JPEG 与拒收非图片、社区接口未登录 401
 
 接口层测试的价值：这些是"改一行代码就可能静默坏掉"的约定（状态码 400/401/404/409/428），有了它重构 `routers/` 才有安全网——上面那次验证码改造里，前端就是靠 `428` 这个状态码做分支的。
 
@@ -648,6 +678,8 @@ IMAGE_TAG=97fdf2cdf26d6f59593099f3a04b9fefdc4e21ac \
    `GET /api/llm/stats` 是全局聚合（单租户演示），多用户上线要按 `user_id` 过滤。
 10. **成本只有 token 与耗时**：没有换算成人民币，因为不同厂商/模型单价不同，
     写死一个价格反而会误导；按 token 统计已经足够做优化对比。
+11. **图片是单机磁盘**：动态图存后端本地目录（Docker 挂 `uploads_data` 卷），
+    没有对象存储/CDN，也没有做图片审核；多实例部署前要换成 OSS 之类的共享存储。
 
 ## 9. 安全与免责
 

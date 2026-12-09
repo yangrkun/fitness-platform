@@ -100,6 +100,75 @@ class CheckinRequest(BaseModel):
     item_id: int = Field(..., gt=0)
 
 
+class ProfileUpdateRequest(BaseModel):
+    nickname: str = Field(..., max_length=50)
+    bio: str = Field(default="", max_length=200)
+    avatar: str = Field(default="", max_length=255)
+
+    @field_validator("nickname")
+    @classmethod
+    def validate_nickname(cls, value: str) -> str:
+        value = value.strip()
+        if not 1 <= len(value) <= 20:
+            raise ValueError("长度需为 1-20 个字符")
+        return value
+
+    @field_validator("bio", "avatar")
+    @classmethod
+    def strip_optional(cls, value: str) -> str:
+        return value.strip()
+
+
+class PostCreateRequest(BaseModel):
+    content: str = Field(default="", max_length=2000)
+    images: list[str] = Field(default_factory=list, max_length=9)
+
+    @field_validator("content")
+    @classmethod
+    def strip_content(cls, value: str) -> str:
+        return value.strip()
+
+    @field_validator("images")
+    @classmethod
+    def validate_images(cls, value: list[str]) -> list[str]:
+        cleaned = []
+        for url in value:
+            url = (url or "").strip()
+            if not url:
+                continue
+            if len(url) > 255:
+                raise ValueError("图片地址过长")
+            if not (url.startswith("/api/uploads/") or url.startswith("/demo/")):
+                raise ValueError("图片地址不合法，请重新上传")
+            cleaned.append(url)
+        if len(cleaned) > 9:
+            raise ValueError("最多上传 9 张图片")
+        return cleaned
+
+    @model_validator(mode="after")
+    def validate_non_empty(self):
+        if not self.content and not self.images:
+            raise ValueError("文字和图片至少填一项")
+        return self
+
+
+class CommentCreateRequest(BaseModel):
+    post_id: int = Field(..., gt=0)
+    content: str = Field(..., max_length=300)
+
+    @field_validator("content")
+    @classmethod
+    def validate_content(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("不能为空")
+        return value
+
+
+class LikeRequest(BaseModel):
+    post_id: int = Field(..., gt=0)
+
+
 class Progress(BaseModel):
     completed: int = Field(..., ge=0)
     total: int = Field(..., ge=0)

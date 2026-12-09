@@ -1,7 +1,8 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 
-import { getCurrentPlan, listProjects } from '../api'
+import UserAvatar from '../components/UserAvatar.vue'
+import { getCurrentPlan, getMyProfile, listProjects } from '../api'
 import { useAuthStore } from '../stores/auth'
 
 const auth = useAuthStore()
@@ -9,6 +10,7 @@ const auth = useAuthStore()
 const LAST_PROJECT_KEY = 'fitness_last_project_id'
 
 const projects = ref([])
+const profile = ref(null)
 const loading = ref(true)
 const weekDone = ref(0)
 const weekTotal = ref(0)
@@ -29,16 +31,24 @@ function formatDateOnly(date) {
 
 const weekStart = formatDateOnly(getMonday())
 
-const username = computed(() => auth.username || '训练者')
-const userInitial = computed(() => username.value.slice(0, 1).toUpperCase())
-const weekPercent = computed(() =>
-  weekTotal.value ? Math.round((weekDone.value / weekTotal.value) * 100) : 0
+const username = computed(() => profile.value?.nickname || auth.username || '训练者')
+const avatar = computed(() => profile.value?.avatar || '')
+const profileLink = computed(() =>
+  profile.value
+    ? { name: 'user', params: { userId: profile.value.id } }
+    : { name: 'profile' }
 )
+const postCount = computed(() => profile.value?.post_count ?? 0)
 
 async function load() {
   loading.value = true
   try {
-    projects.value = await listProjects()
+    const [projectList, me] = await Promise.all([
+      listProjects(),
+      getMyProfile().catch(() => null)
+    ])
+    projects.value = projectList
+    profile.value = me
     // 只统计「当前项目」，与首页今日卡片保持一致，避免两个页面报出不同的本周数字。
     const stored = Number(localStorage.getItem(LAST_PROJECT_KEY))
     const active = projects.value.find((project) => project.id === stored) || projects.value[0] || null
@@ -82,12 +92,15 @@ onMounted(load)
     </header>
 
     <main class="container">
-      <section class="id-card">
-        <span class="big-avatar">{{ userInitial }}</span>
-        <div class="id-text">
-          <h2>{{ username }}</h2>
-          <p>已加入 {{ projects.length }} 个训练项目</p>
-        </div>
+      <section class="id-card-wrap">
+        <router-link :to="profileLink" class="id-card">
+          <UserAvatar :name="username" :src="avatar" :size="56" square />
+          <div class="id-text">
+            <h2>{{ username }}</h2>
+            <p>已加入 {{ projects.length }} 个训练项目 · 发布 {{ postCount }} 条动态</p>
+          </div>
+          <span class="arrow">›</span>
+        </router-link>
       </section>
 
       <section class="stats">
@@ -100,12 +113,16 @@ onMounted(load)
           <span>本周完成</span>
         </div>
         <div class="stat">
-          <strong>{{ loading ? '—' : `${weekPercent}%` }}</strong>
-          <span>本周进度</span>
+          <strong>{{ postCount }}</strong>
+          <span>发布动态</span>
         </div>
       </section>
 
       <section class="menu">
+        <router-link :to="profileLink" class="menu-item">
+          <span>我的主页</span>
+          <span class="arrow">›</span>
+        </router-link>
         <router-link :to="{ name: 'projects' }" class="menu-item">
           <span>我的项目</span>
           <span class="arrow">›</span>
@@ -162,6 +179,21 @@ onMounted(load)
   border-radius: 22px;
   background: #ffffff;
   box-shadow: var(--shadow-sm);
+  color: inherit;
+  transition:
+    border-color 0.18s ease,
+    transform 0.18s ease;
+}
+
+.id-card:active {
+  transform: scale(0.995);
+}
+
+.id-card .arrow {
+  margin-left: auto;
+  color: #a8b5ab;
+  font-size: 20px;
+  line-height: 1;
 }
 
 .big-avatar {

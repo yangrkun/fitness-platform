@@ -132,3 +132,64 @@ CREATE TABLE IF NOT EXISTS `llm_call_log` (
   KEY `idx_llm_call_log_time` (`create_time`),
   KEY `idx_llm_call_log_project` (`project_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='大模型调用统计表';
+
+-- 9. 用户主页资料（社区展示用，和账号表分开，避免给已有 user 表加列）
+CREATE TABLE IF NOT EXISTS `user_profile` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT COMMENT '资料ID',
+  `user_id` BIGINT NOT NULL COMMENT '用户ID',
+  `nickname` VARCHAR(50) NOT NULL DEFAULT '' COMMENT '昵称',
+  `avatar` VARCHAR(255) NOT NULL DEFAULT '' COMMENT '头像地址',
+  `bio` VARCHAR(200) NOT NULL DEFAULT '' COMMENT '个人简介',
+  `update_time` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_user_profile_user` (`user_id`),
+  CONSTRAINT `fk_user_profile_user`
+    FOREIGN KEY (`user_id`) REFERENCES `user` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='用户主页资料';
+
+-- 10. 社区动态
+CREATE TABLE IF NOT EXISTS `post` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT COMMENT '动态ID',
+  `user_id` BIGINT NOT NULL COMMENT '发布者ID',
+  `content` TEXT NOT NULL COMMENT '文字内容',
+  `images_json` TEXT NOT NULL COMMENT '图片地址 JSON 数组',
+  `like_count` INT NOT NULL DEFAULT 0 COMMENT '点赞数',
+  `comment_count` INT NOT NULL DEFAULT 0 COMMENT '评论数',
+  `create_time` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '发布时间',
+  PRIMARY KEY (`id`),
+  KEY `idx_post_user` (`user_id`),
+  KEY `idx_post_time` (`create_time`),
+  CONSTRAINT `fk_post_user`
+    FOREIGN KEY (`user_id`) REFERENCES `user` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='社区动态';
+
+-- 11. 动态点赞
+CREATE TABLE IF NOT EXISTS `post_like` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT COMMENT '点赞ID',
+  `post_id` BIGINT NOT NULL COMMENT '动态ID',
+  `user_id` BIGINT NOT NULL COMMENT '用户ID',
+  `create_time` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '点赞时间',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_post_like_post_user` (`post_id`, `user_id`),
+  KEY `idx_post_like_user` (`user_id`),
+  CONSTRAINT `fk_post_like_post`
+    FOREIGN KEY (`post_id`) REFERENCES `post` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_post_like_user`
+    FOREIGN KEY (`user_id`) REFERENCES `user` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='动态点赞';
+
+-- 12. 动态评论
+CREATE TABLE IF NOT EXISTS `post_comment` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT COMMENT '评论ID',
+  `post_id` BIGINT NOT NULL COMMENT '动态ID',
+  `user_id` BIGINT NOT NULL COMMENT '评论者ID',
+  `content` VARCHAR(300) NOT NULL COMMENT '评论内容',
+  `create_time` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '评论时间',
+  PRIMARY KEY (`id`),
+  KEY `idx_post_comment_post` (`post_id`),
+  KEY `idx_post_comment_user` (`user_id`),
+  CONSTRAINT `fk_post_comment_post`
+    FOREIGN KEY (`post_id`) REFERENCES `post` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_post_comment_user`
+    FOREIGN KEY (`user_id`) REFERENCES `user` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='动态评论';

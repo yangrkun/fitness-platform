@@ -35,6 +35,15 @@ class User(Base):
         back_populates="user",
         cascade="all, delete-orphan",
     )
+    profile: Mapped["UserProfile | None"] = relationship(
+        back_populates="user",
+        uselist=False,
+        cascade="all, delete-orphan",
+    )
+    posts: Mapped[list["Post"]] = relationship(
+        back_populates="user",
+        cascade="all, delete-orphan",
+    )
 
 
 class FitnessProject(Base):
@@ -204,3 +213,108 @@ class LlmCallLog(Base):
     create_time: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.now, nullable=False
     )
+
+
+class UserProfile(Base):
+    """社区展示资料。独立成表，create_all 能自动补建，不必给已有 user 表加列。"""
+
+    __tablename__ = "user_profile"
+
+    id: Mapped[int] = mapped_column(ID_TYPE, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        ID_TYPE,
+        ForeignKey("user.id", ondelete="CASCADE"),
+        unique=True,
+        index=True,
+        nullable=False,
+    )
+    nickname: Mapped[str] = mapped_column(String(50), default="", nullable=False)
+    avatar: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    bio: Mapped[str] = mapped_column(String(200), default="", nullable=False)
+    update_time: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.now, onupdate=datetime.now, nullable=False
+    )
+
+    user: Mapped["User"] = relationship(back_populates="profile")
+
+
+class Post(Base):
+    __tablename__ = "post"
+
+    id: Mapped[int] = mapped_column(ID_TYPE, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        ID_TYPE,
+        ForeignKey("user.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    content: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    images_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    # 计数字段在点赞/评论写入时与明细表一起更新，列表页不用做聚合查询。
+    like_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    comment_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    create_time: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.now, index=True, nullable=False
+    )
+
+    user: Mapped["User"] = relationship(back_populates="posts")
+    likes: Mapped[list["PostLike"]] = relationship(
+        back_populates="post",
+        cascade="all, delete-orphan",
+    )
+    comments: Mapped[list["PostComment"]] = relationship(
+        back_populates="post",
+        cascade="all, delete-orphan",
+        order_by="PostComment.id",
+    )
+
+
+class PostLike(Base):
+    __tablename__ = "post_like"
+    __table_args__ = (
+        UniqueConstraint("post_id", "user_id", name="uk_post_like_post_user"),
+    )
+
+    id: Mapped[int] = mapped_column(ID_TYPE, primary_key=True, autoincrement=True)
+    post_id: Mapped[int] = mapped_column(
+        ID_TYPE,
+        ForeignKey("post.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    user_id: Mapped[int] = mapped_column(
+        ID_TYPE,
+        ForeignKey("user.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    create_time: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.now, nullable=False
+    )
+
+    post: Mapped["Post"] = relationship(back_populates="likes")
+
+
+class PostComment(Base):
+    __tablename__ = "post_comment"
+
+    id: Mapped[int] = mapped_column(ID_TYPE, primary_key=True, autoincrement=True)
+    post_id: Mapped[int] = mapped_column(
+        ID_TYPE,
+        ForeignKey("post.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    user_id: Mapped[int] = mapped_column(
+        ID_TYPE,
+        ForeignKey("user.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    content: Mapped[str] = mapped_column(String(300), nullable=False)
+    create_time: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.now, nullable=False
+    )
+
+    post: Mapped["Post"] = relationship(back_populates="comments")
+    user: Mapped["User"] = relationship()

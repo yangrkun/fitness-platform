@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="900" viewBox="0 0 1200 900">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffd9a8"/>
+      <stop offset="0.55" stop-color="#f8b47c"/>
+      <stop offset="1" stop-color="#e78a5c"/>
+    </linearGradient>
+    <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2f4a3a"/>
+      <stop offset="1" stop-color="#162a20"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="900" fill="url(#sky)"/>
+  <circle cx="760" cy="330" r="150" fill="#fff3d6" opacity="0.9"/>
+  <path d="M0 620c220-60 380 20 560-10s350-90 640-20v310H0Z" fill="url(#ground)"/>
+  <g stroke="#ffe3b8" stroke-width="10" fill="none" stroke-linecap="round">
+    <path d="M120 840c140-120 300-90 420-40"/>
+    <path d="M240 860c120-100 250-70 360-30"/>
+  </g>
+  <g fill="#0f2018">
+    <ellipse cx="560" cy="600" rx="70" ry="18" opacity="0.35"/>
+    <circle cx="560" cy="520" r="20"/>
+    <path d="M556 540c-26 30-34 62-30 92h18l10-44 20 44h20c4-34-8-68-38-92Z"/>
+    <path d="M540 632c-18 20-30 40-38 62l14 8c14-18 26-36 40-54Z" fill="#0f2018"/>
+    <path d="M580 632c14 20 24 42 30 64l-14 6c-12-20-22-38-34-54Z" fill="#0f2018"/>
+  </g>
+  <g fill="#1b3327" opacity="0.9">
+    <path d="M980 640c30-90 20-150-10-190 40 20 70 70 64 130-4 34-24 60-54 60Z"/>
+    <rect x="972" y="630" width="14" height="90" rx="7"/>
+  </g>
+</svg>

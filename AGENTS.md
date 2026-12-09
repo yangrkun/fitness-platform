@@ -34,16 +34,17 @@ Vue3 + Vite（前端）｜FastAPI + SQLAlchemy（后端）｜MySQL 8（业务数
 
 ```
 backend/app/
-  main.py            FastAPI 入口
-  models.py          8 张表的 ORM 定义
-  routers/           user / captcha / fitness_project / chat / plan / llm
-  services/          业务逻辑（plan_service 里是提示词与落库）
+  main.py            FastAPI 入口（含 /api/uploads 静态挂载）
+  models.py          12 张表的 ORM 定义
+  routers/           user / captcha / fitness_project / chat / plan / llm / post / upload
+  services/          业务逻辑（plan_service 里是提示词与落库；post_service 动态；profile_service 主页）
   exercise_library.py  37 条动作库（名称/别名/步骤/要点/常见错误）
 frontend/src/
   views/             HomeView 首页、ProjectListView 项目、ChatView 对话、PlanView 计划、
-                     CommunityView 社区（暂为空壳）、ProfileView 我的、LegalView 协议、
-                     LoginView / RegisterView
-  components/        TabBar 底部导航、LegalGate 首启协议弹窗、ProjectFormModal、CaptchaField、ToastHost、ConfirmDialog
+                     CommunityView 社区动态流、PostDetailView 动态详情、UserProfileView 个人主页、
+                     ProfileView 我的、LegalView 协议、LoginView / RegisterView
+  components/        TabBar 底部导航、LegalGate 首启协议弹窗、ProjectFormModal、CaptchaField、
+                     ToastHost、ConfirmDialog、UserAvatar、PostCard、PostComposer
   router/index.js    路由 + 登录拦截
   api/index.js       所有接口封装（统一 res.data.data 取数）
 sql/                 init.sql 建表、seed_demo.sql 演示数据
@@ -52,17 +53,21 @@ docs/                答辩稿等，**已加入 .git/info/exclude，不进 git**
 
 ---
 
-## 3. 数据模型（8 张表）
+## 3. 数据模型（12 张表）
 
 | 表 | 关键字段 | 说明 |
 |---|---|---|
 | user | username, password_hash | 密码不可逆哈希 |
+| user_profile | user_id, nickname, avatar, bio | 主页资料；**独立成表**，`create_all` 能自动补建 |
 | fitness_project | user_id, project_name, goal, profile_json | 一个项目一套档案与对话记忆 |
 | chat_history | project_id, role, content, created_at | 支持 `before_id` 分页 |
 | training_plan | project_id, week_start | 一周一份 |
 | training_plan_day | plan_id, day_index, day_label, focus, is_rest | **day_label 由服务端生成「第 N 天」** |
 | training_plan_item | day_id, exercise, sets, reps, rest_seconds, completed | 动作条目 |
 | plan_checkin | item_id, checked_at | 打卡 |
+| post | user_id, content, images_json, like_count, comment_count | 社区动态，计数冗余存储 |
+| post_like | post_id, user_id | `UNIQUE(post_id, user_id)`，点赞幂等 |
+| post_comment | post_id, user_id, content | 评论 |
 | llm_call_log | tokens, cost, latency | 成本统计，`/api/llm/stats` |
 
 ---
@@ -71,10 +76,13 @@ docs/                答辩稿等，**已加入 .git/info/exclude，不进 git**
 
 统一前缀 `/api`，除登录/注册/验证码外都要 `Authorization: Bearer <token>`。
 
-- 账号：`POST /user/register`、`POST /user/login`（**返回 `data.token`**）、`GET /captcha`
+- 账号：`POST /user/register`、`POST /user/login`（**返回 `data.token` / `user_id` / `username`**）、`GET /captcha`
+- 主页：`GET|PUT /user/profile`（自己）、`GET /user/{id}/profile`（他人，隐藏训练数据）
 - 项目：`GET /fitness-project/list`、`POST /fitness-project/create`、`GET|PUT|DELETE /fitness-project/{id}`
 - 对话：`POST /chat/send`（SSE 流式）、`GET /chat/history?project_id&limit&before_id`
 - 计划：`POST /plan/generate`、`GET /plan/current?project_id&week_start`、`GET /plan/exercises`、`POST|DELETE /plan/checkin`
+- 动态：`GET /post/list?user_id&before_id&limit`、`GET /post/detail/{id}`、`POST /post/create`、`DELETE /post/{id}`、`POST|DELETE /post/like`、`GET /post/comment/list`、`POST /post/comment`、`DELETE /post/comment/{id}`
+- 上传：`POST /upload/image`（multipart，字段名 `file`，返回 `/api/uploads/xxx.jpg`）
 - 统计：`GET /llm/stats?days=1..30`、`GET /health`
 
 ---
@@ -87,24 +95,28 @@ docs/                答辩稿等，**已加入 .git/info/exclude，不进 git**
 4. **RAG 两阶段**：先向量召回，再用 LLM 重排（阈值 0.70 已否决，重排分 0.90 可用）。改检索请先看 `services/` 里的阈值常量。
 5. **登录态**：前端存 `fitness_token` / `fitness_username`（localStorage），401 自动跳登录页。
 6. **中文写库**：用 `docker exec fitness-mysql mysql --default-character-set=utf8mb4 ...`，**漏掉这个参数中文会变乱码**（已踩过）。
+7. **动态图片**：上传后存 `backend/data/uploads`（Docker 挂 `uploads_data` 卷），经 `/api/uploads/` 静态访问。nginx 有 `client_max_body_size 8m`，别删；后端单张上限 5MB，统一转 JPEG、长边 1600。
+8. **动态计数**：`post.like_count / comment_count` 是冗余字段，点赞、评论、删评论都在同一事务里重算，别只改明细表不改计数（主页获赞数直接读它）。
 
 ---
 
 ## 6. 前端信息架构（2026-12 改造）
 
 - 底部 4 个 Tab：首页 `/`、教练（跳最近项目对话）、社区 `/community`、我的 `/me`
-- Tab 只在 `meta.tab: true` 的页面显示；聊天页、计划页、登录注册、协议页不显示
-- 项目列表迁到 `/projects`，仍保留旧的「今日训练」看板（**与首页重复，属已知遗留，P2 清理**）
+- Tab 只在 `meta.tab: true` 的页面显示；聊天页、计划页、动态详情、个人主页、登录注册、协议页不显示
+- 项目列表 `/projects`：**P2 已删掉重复的「今日训练」看板**，只保留项目卡片；首页才是唯一的今日训练入口
+- 社区 `/community`：动态流（发布弹窗、九宫格图、点赞、评论数、删除自己的）；详情 `/post/:id` 带评论列表；个人主页 `/u/:userId` 本人/他人共用，本人可改昵称、简介、头像
+- 「我的」页头像卡可进自己的主页，统计为：训练项目 / 本周完成 / 发布动态
 - PWA：`public/manifest.webmanifest` + `sw.js`（只缓存外壳，不缓存 JS/CSS）+ `icons/`。nginx 对 `/sw.js` 设 `no-cache`
-- 我的页面统计只算「当前项目」，与首页数字保持一致
+- 我的页面「本周完成」只算当前项目，与首页数字保持一致
 
 ---
 
 ## 7. 当前进度与下一步
 
-**已完成**：登录注册 + 图形验证码（懒触发风控）、项目 CRUD、SSE 流式对话、两阶段 RAG、结构化周计划、动作库与「怎么做」弹层、打卡、历史分页、LLM 成本统计、69 条接口测试、GitHub Actions CI、CI 镜像本地运行、底部 Tab + 首页 + 我的 + 协议页 + PWA。
+**已完成**：登录注册 + 图形验证码（懒触发风控）、项目 CRUD、SSE 流式对话、两阶段 RAG、结构化周计划、动作库与「怎么做」弹层、打卡、历史分页、LLM 成本统计、69 条接口测试、GitHub Actions CI、CI 镜像本地运行、底部 Tab + 首页 + 我的 + 协议页 + PWA；**P2 社区：个人主页、发图文动态、动态流、点赞、评论、图片上传（84 条测试）**。
 
-**下一步（P2）**：个人主页 + 动态（发图文、社区流、点赞评论、图片上传）。再往后：P3 训练方案（发布/解锁演示）、P4 关注 + 私信（3 秒轮询，不做 WebSocket）、P5 地图找场馆 + Mock 验证码登录、P6 seed 全量演示数据 + 权限校验 + 测试补齐。
+**下一步（P3）**：训练方案（把动作整理成可跟练方案，发布/解锁演示）。再往后：P4 关注 + 私信（3 秒轮询，不做 WebSocket）、P5 地图找场馆 + Mock 验证码登录、P6 seed 全量演示数据 + 权限校验 + 测试补齐。
 
 **已确认的产品决策（别自己改回去）**
 
@@ -120,7 +132,7 @@ docs/                答辩稿等，**已加入 .git/info/exclude，不进 git**
 
 - 演示数据一律进 `sql/seed_demo.sql`，**不许手动点出来**，否则 `down -v` 就没了
 - 一批功能一个 commit，推上去等 CI 绿再开下一批
-- 后端新增接口要补 pytest（当前 69 条）
+- 后端新增接口要补 pytest（当前 84 条）
 - 响应式优先：主要使用场景是手机，CSS 断点参考 640 / 720 / 900
 - `docs/` 不进 git（答辩材料个人向）
 

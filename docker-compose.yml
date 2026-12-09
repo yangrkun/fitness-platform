@@ -36,11 +36,13 @@ services:
       TZ: Asia/Shanghai
       DATABASE_URL: mysql+pymysql://${MYSQL_USER:-fitness}:${MYSQL_PASSWORD:-fitness_pass}@mysql:3306/${MYSQL_DATABASE:-fitness_db}?charset=utf8mb4
       CHROMA_PERSIST_DIR: /app/data/chroma
+      UPLOAD_DIR: /app/data/uploads
       CORS_ORIGINS: http://localhost:${FRONTEND_PORT:-8080},http://127.0.0.1:${FRONTEND_PORT:-8080}
     ports:
       - "${BACKEND_PORT:-8000}:8000"
     volumes:
       - chroma_data:/app/data/chroma
+      - uploads_data:/app/data/uploads
     depends_on:
       mysql:
         condition: service_healthy
@@ -71,3 +73,4 @@ services:
 volumes:
   mysql_data:
   chroma_data:
+  uploads_data:

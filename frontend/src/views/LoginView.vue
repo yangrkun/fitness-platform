@@ -42,7 +42,7 @@ async function submit() {
       captcha_id: needCaptcha.value ? (captchaRef.value?.getCaptchaId() ?? null) : null,
       captcha_code: needCaptcha.value ? form.captcha : null
     })
-    auth.setAuth(data.token, username)
+    auth.setAuth(data.token, data.username || username, data.user_id)
     toast.success('登录成功')
     const redirect =
       typeof route.query.redirect === 'string' && route.query.redirect.startsWith('/')

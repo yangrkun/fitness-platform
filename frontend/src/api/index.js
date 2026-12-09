@@ -85,3 +85,72 @@ export function removeCheckin(itemId) {
     .delete('/plan/checkin', { params: { item_id: itemId } })
     .then((res) => res.data.data)
 }
+
+/* ---------------- 社区动态 ---------------- */
+
+export function getPostFeed({ userId = null, beforeId = null, limit = 20 } = {}) {
+  const params = { limit }
+  if (userId) params.user_id = userId
+  if (beforeId) params.before_id = beforeId
+  return http.get('/post/list', { params }).then((res) => res.data.data)
+}
+
+export function getPostDetail(postId) {
+  return http.get(`/post/detail/${postId}`).then((res) => res.data.data)
+}
+
+export function createPost(payload) {
+  return http.post('/post/create', payload).then((res) => res.data.data)
+}
+
+export function deletePost(postId) {
+  return http.delete(`/post/${postId}`).then((res) => res.data.data)
+}
+
+export function likePost(postId) {
+  return http.post('/post/like', { post_id: postId }).then((res) => res.data.data)
+}
+
+export function unlikePost(postId) {
+  return http
+    .delete('/post/like', { params: { post_id: postId } })
+    .then((res) => res.data.data)
+}
+
+export function getPostComments(postId, { beforeId = null, limit = 50 } = {}) {
+  const params = { post_id: postId, limit }
+  if (beforeId) params.before_id = beforeId
+  return http.get('/post/comment/list', { params }).then((res) => res.data.data)
+}
+
+export function addPostComment(postId, content) {
+  return http
+    .post('/post/comment', { post_id: postId, content })
+    .then((res) => res.data.data)
+}
+
+export function deletePostComment(commentId) {
+  return http.delete(`/post/comment/${commentId}`).then((res) => res.data.data)
+}
+
+export function uploadImage(file) {
+  const form = new FormData()
+  form.append('file', file)
+  return http
+    .post('/upload/image', form, { timeout: 60000 })
+    .then((res) => res.data.data)
+}
+
+/* ---------------- 个人主页 ---------------- */
+
+export function getMyProfile() {
+  return http.get('/user/profile').then((res) => res.data.data)
+}
+
+export function updateMyProfile(payload) {
+  return http.put('/user/profile', payload).then((res) => res.data.data)
+}
+
+export function getUserProfile(userId) {
+  return http.get(`/user/${userId}/profile`).then((res) => res.data.data)
+}

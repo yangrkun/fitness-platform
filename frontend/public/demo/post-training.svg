@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="900" viewBox="0 0 1200 900">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0c3d2a"/>
+      <stop offset="1" stop-color="#17694a"/>
+    </linearGradient>
+    <linearGradient id="bar" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#eef8cd"/>
+      <stop offset="1" stop-color="#d8f36f"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="900" fill="url(#bg)"/>
+  <circle cx="960" cy="180" r="230" fill="#ffffff" opacity="0.05"/>
+  <circle cx="180" cy="760" r="260" fill="#d8f36f" opacity="0.08"/>
+  <g opacity="0.9">
+    <rect x="360" y="430" width="480" height="34" rx="17" fill="url(#bar)"/>
+    <rect x="300" y="360" width="70" height="174" rx="22" fill="url(#bar)"/>
+    <rect x="830" y="360" width="70" height="174" rx="22" fill="url(#bar)"/>
+    <rect x="240" y="392" width="52" height="110" rx="18" fill="#d8f36f" opacity="0.55"/>
+    <rect x="908" y="392" width="52" height="110" rx="18" fill="#d8f36f" opacity="0.55"/>
+  </g>
+  <g fill="#eef8cd" opacity="0.85">
+    <rect x="300" y="640" width="220" height="14" rx="7"/>
+    <rect x="300" y="676" width="330" height="14" rx="7" opacity="0.6"/>
+  </g>
+</svg>

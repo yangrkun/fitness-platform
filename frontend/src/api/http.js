@@ -30,6 +30,7 @@ http.interceptors.response.use(
     if (status === 401) {
       localStorage.removeItem('fitness_token')
       localStorage.removeItem('fitness_username')
+      localStorage.removeItem('fitness_user_id')
       const { pathname, search, hash } = window.location
       if (!pathname.startsWith('/login')) {
         // 带上来源地址，重新登录后能回到原来的页面，而不是一律回首页

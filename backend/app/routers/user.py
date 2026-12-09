@@ -3,12 +3,14 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..database import get_db
+from ..deps import get_current_user
 from ..errors import AppError
 from ..models import User
 from ..response import ok
-from ..schemas import LoginRequest, RegisterRequest
+from ..schemas import LoginRequest, ProfileUpdateRequest, RegisterRequest
 from ..security import create_access_token, hash_password, verify_password
 from ..services import captcha as captcha_service
+from ..services import profile_service
 
 router = APIRouter(prefix="/api/user", tags=["用户"])
 
@@ -62,4 +64,41 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
 
     captcha_service.reset_login_failure(payload.username, ip)
     token = create_access_token(user.id, user.username)
-    return ok({"token": token}, "登录成功")
+    return ok(
+        {"token": token, "user_id": user.id, "username": user.username}, "登录成功"
+    )
+
+
+@router.get("/profile", summary="我的主页资料")
+def my_profile(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return ok(profile_service.build_profile(db, user, user), "查询成功")
+
+
+@router.put("/profile", summary="修改主页资料")
+def update_profile(
+    payload: ProfileUpdateRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    avatar = payload.avatar
+    if avatar and not (avatar.startswith("/api/uploads/") or avatar.startswith("/demo/")):
+        raise AppError(400, "头像地址不合法，请重新上传")
+    data = profile_service.update_profile(
+        db, user, payload.nickname, payload.bio, avatar
+    )
+    return ok(data, "已保存")
+
+
+@router.get("/{user_id}/profile", summary="他人主页")
+def user_profile(
+    user_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    target = db.get(User, user_id)
+    if not target:
+        raise AppError(404, "用户不存在")
+    return ok(profile_service.build_profile(db, target, user), "查询成功")

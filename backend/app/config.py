@@ -42,6 +42,11 @@ class Settings(BaseSettings):
     chroma_persist_dir: str = "./data/chroma"
     chroma_collection: str = "fitness_knowledge"
 
+    # 社区动态图片：本地磁盘 + 静态挂载，Docker 里挂 volume
+    upload_dir: str = "./data/uploads"
+    upload_max_mb: int = 5
+    upload_max_side: int = 1600
+
     # 对话上下文预算：超出后从最旧的历史开始丢弃，最近 N 条无条件保留。
     context_max_tokens: int = 3000
     context_keep_recent: int = 10

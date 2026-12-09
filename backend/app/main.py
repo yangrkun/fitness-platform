@@ -1,11 +1,13 @@
 import logging
 import time
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -13,7 +15,7 @@ from .config import settings
 from .database import Base, engine
 from .errors import AppError
 from .response import ok
-from .routers import captcha, chat, fitness_project, llm, plan, user
+from .routers import captcha, chat, fitness_project, llm, plan, post, upload, user
 from .services.rag import seed_knowledge
 
 logging.basicConfig(
@@ -95,6 +97,12 @@ FIELD_LABELS = {
     "week_start": "周起始日期",
     "item_id": "动作 ID",
     "user_message": "消息内容",
+    "post_id": "动态 ID",
+    "content": "内容",
+    "images": "图片",
+    "nickname": "昵称",
+    "avatar": "头像",
+    "bio": "简介",
 }
 
 
@@ -183,3 +191,10 @@ app.include_router(fitness_project.router)
 app.include_router(chat.router)
 app.include_router(plan.router)
 app.include_router(llm.router)
+app.include_router(post.router)
+app.include_router(upload.router)
+
+# 动态配图落在本地磁盘，Docker 里由 compose 挂 volume 持久化。
+UPLOAD_DIR = Path(settings.upload_dir)
+UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+app.mount("/api/uploads", StaticFiles(directory=str(UPLOAD_DIR)), name="uploads")

@@ -26,6 +26,18 @@ const routes = [
     meta: { requiresAuth: true, tab: true }
   },
   {
+    path: '/u/:userId',
+    name: 'user',
+    component: () => import('../views/UserProfileView.vue'),
+    meta: { requiresAuth: true }
+  },
+  {
+    path: '/post/:postId',
+    name: 'post',
+    component: () => import('../views/PostDetailView.vue'),
+    meta: { requiresAuth: true }
+  },
+  {
     path: '/legal/:doc(privacy|terms)',
     name: 'legal',
     component: () => import('../views/LegalView.vue')
