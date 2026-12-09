@@ -1,4 +1,5 @@
 from datetime import date, datetime
+from decimal import Decimal
 
 from sqlalchemy import (
     BigInteger,
@@ -8,6 +9,7 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     Integer,
+    Numeric,
     SmallInteger,
     String,
     Text,
@@ -120,6 +122,11 @@ class TrainingPlan(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.now, nullable=False
     )
+    is_public: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    price: Mapped[Decimal] = mapped_column(Numeric(8, 2), default=0, nullable=False)
+    title: Mapped[str] = mapped_column(String(60), default="", nullable=False)
+    summary: Mapped[str] = mapped_column(String(200), default="", nullable=False)
+    copied_from: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
 
     days: Mapped[list["TrainingPlanDay"]] = relationship(
         back_populates="plan",
