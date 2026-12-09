@@ -131,13 +131,14 @@ async function submit() {
             </button>
           </header>
 
-          <textarea
-            v-model="content"
-            class="textarea composer-text"
-            :maxlength="MAX_CHARS"
-            rows="5"
-            placeholder="今天练了什么？状态怎么样？有没有想分享的动作心得…"
-          />
+          <div class="composer-body">
+            <textarea
+              v-model="content"
+              class="textarea composer-text"
+              :maxlength="MAX_CHARS"
+              rows="5"
+              placeholder="今天练了什么？状态怎么样？有没有想分享的动作心得…"
+            />
 
           <div class="composer-tools">
             <span :class="['counter', { warn: remaining < 100 }]">{{ content.length }}/{{ MAX_CHARS }}</span>
@@ -159,11 +160,12 @@ async function submit() {
             />
           </div>
 
-          <div v-if="images.length" class="preview-grid">
-            <div v-for="item in images" :key="item.id" class="preview">
-              <img v-if="item.url" :src="item.url" alt="" />
-              <span v-else class="spinner dark" />
-              <button type="button" class="remove" aria-label="移除图片" @click="removeImage(item)">×</button>
+            <div v-if="images.length" class="preview-grid">
+              <div v-for="item in images" :key="item.id" class="preview">
+                <img v-if="item.url" :src="item.url" alt="" />
+                <span v-else class="spinner dark" />
+                <button type="button" class="remove" aria-label="移除图片" @click="removeImage(item)">×</button>
+              </div>
             </div>
           </div>
 
@@ -196,10 +198,11 @@ async function submit() {
 }
 
 .composer {
+  display: flex;
+  flex-direction: column;
   width: min(560px, 100%);
-  max-height: min(86vh, 720px);
-  overflow-y: auto;
-  padding: 22px;
+  max-height: 92vh;
+  overflow: hidden;
   border-radius: 24px;
   background: #ffffff;
   box-shadow: var(--shadow-lg);
@@ -207,9 +210,18 @@ async function submit() {
 
 .composer-head {
   display: flex;
+  flex-shrink: 0;
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
+  padding: 22px 22px 0;
+}
+
+.composer-body {
+  flex: 1;
+  min-height: 0;
+  padding: 0 22px;
+  overflow-y: auto;
 }
 
 .composer-head .eyebrow {
@@ -300,12 +312,12 @@ async function submit() {
 
 .composer-foot {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
-  margin-top: 16px;
-  padding-top: 14px;
+  padding: 14px 22px 20px;
   border-top: 1px dashed var(--line);
 }
 
@@ -347,9 +359,20 @@ async function submit() {
 
   .composer {
     width: 100%;
-    max-height: 90vh;
+    max-height: 92vh;
     border-radius: 22px 22px 0 0;
-    padding: 18px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .composer-head {
+    padding: 18px 16px 0;
+  }
+
+  .composer-body {
+    padding: 0 16px;
+  }
+
+  .composer-foot {
+    padding: 14px 16px calc(16px + env(safe-area-inset-bottom, 0px));
   }
 }
 </style>

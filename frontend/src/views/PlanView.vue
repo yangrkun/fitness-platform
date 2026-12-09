@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import ConfirmDialog from '../components/ConfirmDialog.vue'
+import ExerciseSheet from '../components/ExerciseSheet.vue'
 import {
   addCheckin,
   generatePlan,
@@ -515,49 +516,8 @@ function cancelForceRegenerate() {
       </template>
     </main>
 
-    <!-- 动作说明弹层 -->
-    <div
-      v-if="activeExercise"
-      class="exercise-mask"
-      role="dialog"
-      aria-modal="true"
-      @click.self="closeExercise"
-    >
-      <div class="exercise-sheet">
-        <header class="exercise-head">
-          <div>
-            <h2>{{ activeExercise.name }}</h2>
-            <p class="exercise-sub">
-              {{ activeExercise.target }}<template v-if="activeExercise.equipment"> · {{ activeExercise.equipment }}</template>
-            </p>
-          </div>
-          <button class="exercise-close" type="button" aria-label="关闭说明" @click="closeExercise">✕</button>
-        </header>
-
-        <div class="exercise-body">
-          <h3>怎么做</h3>
-          <ol>
-            <li v-for="(step, index) in activeExercise.steps" :key="index">{{ step }}</li>
-          </ol>
-
-          <template v-if="activeExercise.tips && activeExercise.tips.length">
-            <h3>要点</h3>
-            <ul>
-              <li v-for="(tip, index) in activeExercise.tips" :key="index">{{ tip }}</li>
-            </ul>
-          </template>
-
-          <template v-if="activeExercise.mistakes && activeExercise.mistakes.length">
-            <h3>常见错误</h3>
-            <ul class="exercise-mistakes">
-              <li v-for="(bad, index) in activeExercise.mistakes" :key="index">{{ bad }}</li>
-            </ul>
-          </template>
-
-          <p class="exercise-footnote">动作要点仅供参考，如有伤病或疼痛请先咨询专业人士。</p>
-        </div>
-      </div>
-    </div>
+    <!-- 动作说明弹层（与方案市场详情共用） -->
+    <ExerciseSheet :exercise="activeExercise" @close="closeExercise" />
 
     <ConfirmDialog
       :open="confirmOpen"

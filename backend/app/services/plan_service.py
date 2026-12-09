@@ -385,6 +385,7 @@ def get_market_plan(db: Session, plan_id: int, viewer_id: int) -> dict:
         title=plan.title or "未命名方案",
         summary=plan.summary or "",
         price=float(plan.price or 0),
+        week_start=plan.week_start,
         author_id=user.id,
         author_nickname=nickname,
         author_avatar=avatar,

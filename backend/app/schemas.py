@@ -136,6 +136,7 @@ class PlanMarketDetail(BaseModel):
     title: str
     summary: str
     price: float
+    week_start: date
     author_id: int
     author_nickname: str
     author_avatar: str

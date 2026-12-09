@@ -14,6 +14,18 @@ const routes = [
     meta: { requiresAuth: true, tab: true }
   },
   {
+    path: '/coach',
+    name: 'coach',
+    component: () => import('../views/CoachView.vue'),
+    meta: { requiresAuth: true, tab: true }
+  },
+  {
+    path: '/coach/:planId',
+    name: 'coachPlan',
+    component: () => import('../views/PlanMarketDetailView.vue'),
+    meta: { requiresAuth: true }
+  },
+  {
     path: '/community',
     name: 'community',
     component: () => import('../views/CommunityView.vue'),

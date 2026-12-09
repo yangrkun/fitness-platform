@@ -86,6 +86,30 @@ export function removeCheckin(itemId) {
     .then((res) => res.data.data)
 }
 
+/* ---------------- 方案市场 ---------------- */
+
+export function getPlanMarket({ beforeId = null, limit = 20 } = {}) {
+  const params = { limit }
+  if (beforeId) params.before_id = beforeId
+  return http.get('/plan/market', { params }).then((res) => res.data.data)
+}
+
+export function getPlanMarketDetail(planId) {
+  return http.get(`/plan/market/${planId}`).then((res) => res.data.data)
+}
+
+export function getMyPlans() {
+  return http.get('/plan/mine').then((res) => res.data.data)
+}
+
+export function publishPlan(planId, payload) {
+  return http.post(`/plan/${planId}/publish`, payload).then((res) => res.data.data)
+}
+
+export function copyPlan(planId, payload) {
+  return http.post(`/plan/${planId}/copy`, payload).then((res) => res.data.data)
+}
+
 /* ---------------- 社区动态 ---------------- */
 
 export function getPostFeed({ userId = null, beforeId = null, limit = 20 } = {}) {
