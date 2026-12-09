@@ -2,6 +2,7 @@
 
 import logging
 from datetime import date, datetime, timedelta
+from decimal import Decimal, InvalidOperation
 
 from pydantic import ValidationError
 from sqlalchemy import func
@@ -17,8 +18,21 @@ from ..models import (
     TrainingPlan,
     TrainingPlanDay,
     TrainingPlanItem,
+    User,
+    UserProfile,
 )
-from ..schemas import PlanPayload, Progress, build_plan_response
+from ..schemas import (
+    PlanCopyRequest,
+    PlanMarketCard,
+    PlanMarketDay,
+    PlanMarketDetail,
+    PlanMarketItem,
+    PlanPublishRequest,
+    PlanPayload,
+    Progress,
+    build_plan_response,
+)
+from .access import assert_project_owner
 from .llm_client import chat_completion
 from .rag import retrieve
 
@@ -201,6 +215,275 @@ def build_plan_payload(db: Session, plan: TrainingPlan) -> dict:
         compute_progress(db, plan.id),
         completed_item_ids(db, plan.id),
     )
+
+
+def _market_card(
+    plan: TrainingPlan,
+    user: User,
+    profile: UserProfile | None,
+    exercise_count: int,
+    copied_count: int,
+) -> dict:
+    nickname = (profile.nickname if profile and profile.nickname else "") or user.username
+    avatar = (profile.avatar if profile and profile.avatar else "") or ""
+    return PlanMarketCard(
+        id=plan.id,
+        title=plan.title or "未命名方案",
+        summary=plan.summary or "",
+        price=float(plan.price or 0),
+        author_id=user.id,
+        author_nickname=nickname,
+        author_avatar=avatar,
+        exercise_count=exercise_count,
+        copied_count=copied_count,
+    ).model_dump()
+
+
+def list_market_plans(
+    db: Session,
+    before_id: int | None = None,
+    limit: int = 20,
+) -> dict:
+    """公开方案列表，分页用 before_id；返回作者的昵称/头像与动作数、被复制次数。"""
+
+    limit = max(1, min(limit, 50))
+    query = (
+        db.query(TrainingPlan, FitnessProject, User, UserProfile)
+        .join(FitnessProject, FitnessProject.id == TrainingPlan.project_id)
+        .join(User, User.id == FitnessProject.user_id)
+        .outerjoin(UserProfile, UserProfile.user_id == User.id)
+        .filter(TrainingPlan.is_public.is_(True))
+    )
+    if before_id:
+        query = query.filter(TrainingPlan.id < before_id)
+
+    rows = query.order_by(TrainingPlan.id.desc()).limit(limit + 1).all()
+    has_more = len(rows) > limit
+    rows = rows[:limit]
+
+    plan_ids = [plan.id for plan, *_ in rows]
+    exercise_counts: dict[int, int] = {}
+    copied_counts: dict[int, int] = {}
+    if plan_ids:
+        exercise_counts = dict(
+            db.query(TrainingPlanDay.plan_id, func.count(TrainingPlanItem.id))
+            .join(TrainingPlanItem, TrainingPlanItem.day_id == TrainingPlanDay.id)
+            .filter(TrainingPlanDay.plan_id.in_(plan_ids))
+            .group_by(TrainingPlanDay.plan_id)
+            .all()
+        )
+        copied_counts = dict(
+            db.query(TrainingPlan.copied_from, func.count(TrainingPlan.id))
+            .filter(TrainingPlan.copied_from.in_(plan_ids))
+            .group_by(TrainingPlan.copied_from)
+            .all()
+        )
+
+    items = [
+        _market_card(
+            plan,
+            user,
+            profile,
+            exercise_counts.get(plan.id, 0),
+            copied_counts.get(plan.id, 0),
+        )
+        for plan, _project, user, profile in rows
+    ]
+    return {"items": items, "has_more": has_more}
+
+
+def get_market_plan(db: Session, plan_id: int, viewer_id: int) -> dict:
+    """公开方案详情；不存在或未公开统一 404，避免探测。"""
+
+    row = (
+        db.query(TrainingPlan, FitnessProject, User, UserProfile)
+        .options(selectinload(TrainingPlan.days).selectinload(TrainingPlanDay.items))
+        .join(FitnessProject, FitnessProject.id == TrainingPlan.project_id)
+        .join(User, User.id == FitnessProject.user_id)
+        .outerjoin(UserProfile, UserProfile.user_id == User.id)
+        .filter(
+            TrainingPlan.id == plan_id,
+            TrainingPlan.is_public.is_(True),
+        )
+        .first()
+    )
+    if row is None:
+        raise AppError(404, "方案不存在")
+
+    plan, project, user, profile = row
+    nickname = (profile.nickname if profile and profile.nickname else "") or user.username
+    avatar = (profile.avatar if profile and profile.avatar else "") or ""
+
+    days = [
+        PlanMarketDay(
+            day_index=day.day_index,
+            day_label=day.day_label,
+            focus=day.focus,
+            is_rest=day.is_rest,
+            items=[
+                PlanMarketItem(
+                    exercise=item.exercise,
+                    sets=item.sets,
+                    reps=item.reps,
+                    rest_seconds=item.rest_seconds,
+                )
+                for item in sorted(day.items, key=lambda row: row.sort_order)
+            ],
+        )
+        for day in sorted(plan.days, key=lambda row: row.day_index)
+    ]
+
+    return PlanMarketDetail(
+        id=plan.id,
+        title=plan.title or "未命名方案",
+        summary=plan.summary or "",
+        price=float(plan.price or 0),
+        author_id=user.id,
+        author_nickname=nickname,
+        author_avatar=avatar,
+        is_mine=project.user_id == viewer_id,
+        days=days,
+    ).model_dump()
+
+
+def _price_decimal(value: float) -> Decimal:
+    try:
+        price = Decimal(str(value))
+    except (InvalidOperation, ValueError):
+        raise AppError(400, "价格格式不正确") from None
+    if (
+        not price.is_finite()
+        or price < 0
+        or price > 9999
+        or price.as_tuple().exponent < -2
+    ):
+        raise AppError(400, "价格需在 0-9999 之间且最多两位小数")
+    return price
+
+
+def publish_plan(
+    db: Session,
+    user: User,
+    plan_id: int,
+    payload: PlanPublishRequest,
+) -> dict:
+    """发布或下架自己的方案。下架只切 is_public，不校验也不改动标题价格。"""
+
+    plan = db.get(TrainingPlan, plan_id)
+    if plan is None:
+        raise AppError(404, "方案不存在")
+    project = assert_project_owner(db, plan.project_id, user.id)
+
+    if payload.is_public:
+        title = (payload.title or "").strip()
+        summary = (payload.summary or "").strip()
+        if not title:
+            raise AppError(400, "请填写方案标题")
+        if len(title) > 60:
+            raise AppError(400, "方案标题不能超过 60 个字")
+        if len(summary) > 200:
+            raise AppError(400, "方案简介不能超过 200 字")
+
+        price = _price_decimal(payload.price)
+        item_count = (
+            db.query(func.count(TrainingPlanItem.id))
+            .join(TrainingPlanDay, TrainingPlanItem.day_id == TrainingPlanDay.id)
+            .filter(
+                TrainingPlanDay.plan_id == plan.id,
+                TrainingPlanDay.is_rest.is_(False),
+            )
+            .scalar()
+            or 0
+        )
+        if item_count == 0:
+            raise AppError(400, "这个计划还没有动作，不能发布")
+
+        plan.title = title
+        plan.summary = summary
+        plan.price = price
+        plan.is_public = True
+    else:
+        plan.is_public = False
+
+    db.commit()
+    db.refresh(plan)
+
+    exercise_count = (
+        db.query(func.count(TrainingPlanItem.id))
+        .join(TrainingPlanDay, TrainingPlanItem.day_id == TrainingPlanDay.id)
+        .filter(TrainingPlanDay.plan_id == plan.id)
+        .scalar()
+        or 0
+    )
+    copied_count = (
+        db.query(func.count(TrainingPlan.id))
+        .filter(TrainingPlan.copied_from == plan.id)
+        .scalar()
+        or 0
+    )
+    owner = project.user
+    return _market_card(plan, owner, owner.profile, exercise_count, copied_count)
+
+
+def copy_plan(
+    db: Session,
+    user: User,
+    plan_id: int,
+    payload: PlanCopyRequest,
+) -> dict:
+    """把公开方案深拷贝到自己的项目：新建 plan/day/item，绝不改动源对象。"""
+
+    source = db.get(TrainingPlan, plan_id)
+    if source is None or not source.is_public:
+        raise AppError(404, "方案不存在")
+
+    target = assert_project_owner(db, payload.project_id, user.id)
+
+    try:
+        new_plan = TrainingPlan(
+            project_id=target.id,
+            week_start=source.week_start,
+            week_label=source.week_label,
+            goal_snapshot=source.goal_snapshot,
+            raw_json=source.raw_json,
+            is_public=False,
+            price=0,
+            copied_from=source.id,
+            title=source.title,
+            summary=source.summary,
+        )
+        db.add(new_plan)
+        db.flush()  # 唯一键冲突（目标项目该周已有计划）在这里抛 IntegrityError
+
+        for source_day in source.days:
+            new_day = TrainingPlanDay(
+                plan_id=new_plan.id,
+                day_index=source_day.day_index,
+                day_label=source_day.day_label,
+                focus=source_day.focus,
+                is_rest=source_day.is_rest,
+                sort_order=source_day.sort_order,
+            )
+            db.add(new_day)
+            db.flush()
+            for source_item in source_day.items:
+                db.add(
+                    TrainingPlanItem(
+                        day_id=new_day.id,
+                        exercise=source_item.exercise,
+                        sets=source_item.sets,
+                        reps=source_item.reps,
+                        rest_seconds=source_item.rest_seconds,
+                        note=source_item.note,
+                        sort_order=source_item.sort_order,
+                    )
+                )
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise AppError(409, "该项目这一周已经有计划了") from None
+
+    return {"plan_id": new_plan.id, "project_id": target.id}
 
 
 def get_project_for_item(

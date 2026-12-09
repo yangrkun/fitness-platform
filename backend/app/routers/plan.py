@@ -9,14 +9,23 @@ from ..errors import AppError
 from ..exercise_library import EXERCISES
 from ..models import User
 from ..response import ok
-from ..schemas import CheckinRequest, PlanGenerateRequest
+from ..schemas import (
+    CheckinRequest,
+    PlanCopyRequest,
+    PlanGenerateRequest,
+    PlanPublishRequest,
+)
 from ..services.plan_service import (
     build_plan_payload,
     checkin_item,
+    copy_plan,
     generate_plan,
     get_current_plan,
+    get_market_plan,
     get_project_for_item,
+    list_market_plans,
     normalize_week_start,
+    publish_plan,
     remove_checkin,
 )
 from ..services.project_service import get_owned_project
@@ -46,6 +55,49 @@ def generate(
         force=payload.force,
     )
     return ok(build_plan_payload(db, plan), "生成成功")
+
+
+@router.get("/market", summary="方案市场列表")
+def market(
+    before_id: int | None = Query(default=None, gt=0),
+    limit: int = Query(default=20, ge=1, le=50),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    data = list_market_plans(db, before_id=before_id, limit=limit)
+    return ok(data, "查询成功")
+
+
+@router.get("/market/{plan_id}", summary="方案市场详情")
+def market_detail(
+    plan_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    data = get_market_plan(db, plan_id, current_user.id)
+    return ok(data, "查询成功")
+
+
+@router.post("/{plan_id}/publish", summary="发布/下架方案")
+def publish(
+    plan_id: int,
+    payload: PlanPublishRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    data = publish_plan(db, current_user, plan_id, payload)
+    return ok(data, "发布成功" if payload.is_public else "已下架")
+
+
+@router.post("/{plan_id}/copy", summary="复制方案到我的项目")
+def copy(
+    plan_id: int,
+    payload: PlanCopyRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    data = copy_plan(db, current_user, plan_id, payload)
+    return ok(data, "复制成功")
 
 
 @router.get("/current", summary="获取项目最新训练计划或指定周计划")

@@ -100,6 +100,62 @@ class CheckinRequest(BaseModel):
     item_id: int = Field(..., gt=0)
 
 
+class PlanMarketCard(BaseModel):
+    """方案市场卡片。price 用 float 返回，避免 Decimal 序列化问题。"""
+
+    id: int
+    title: str
+    summary: str
+    price: float
+    author_id: int
+    author_nickname: str
+    author_avatar: str
+    exercise_count: int
+    copied_count: int
+
+
+class PlanMarketItem(BaseModel):
+    exercise: str
+    sets: int
+    reps: str
+    rest_seconds: int
+
+
+class PlanMarketDay(BaseModel):
+    day_index: int
+    day_label: str
+    focus: str
+    is_rest: bool
+    items: list[PlanMarketItem]
+
+
+class PlanMarketDetail(BaseModel):
+    """方案市场详情：7 天只读清单，不带打卡状态与作者隐私字段。"""
+
+    id: int
+    title: str
+    summary: str
+    price: float
+    author_id: int
+    author_nickname: str
+    author_avatar: str
+    is_mine: bool
+    days: list[PlanMarketDay]
+
+
+class PlanPublishRequest(BaseModel):
+    """发布/下架请求。具体校验放在 service，保证错误文案是 400 而不是 422。"""
+
+    title: str = ""
+    summary: str = ""
+    price: float = 0
+    is_public: bool = True
+
+
+class PlanCopyRequest(BaseModel):
+    project_id: int = Field(..., gt=0)
+
+
 class ProfileUpdateRequest(BaseModel):
     nickname: str = Field(..., max_length=50)
     bio: str = Field(default="", max_length=200)
