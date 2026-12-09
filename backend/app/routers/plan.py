@@ -24,6 +24,7 @@ from ..services.plan_service import (
     get_market_plan,
     get_project_for_item,
     list_market_plans,
+    list_my_plans,
     normalize_week_start,
     publish_plan,
     remove_checkin,
@@ -65,6 +66,15 @@ def market(
     current_user: User = Depends(get_current_user),
 ):
     data = list_market_plans(db, before_id=before_id, limit=limit)
+    return ok(data, "查询成功")
+
+
+@router.get("/mine", summary="我的方案（跨项目）")
+def mine(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    data = list_my_plans(db, current_user.id)
     return ok(data, "查询成功")
 
 

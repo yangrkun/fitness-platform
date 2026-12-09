@@ -27,6 +27,7 @@ from ..schemas import (
     PlanMarketDay,
     PlanMarketDetail,
     PlanMarketItem,
+    PlanMineCard,
     PlanPublishRequest,
     PlanPayload,
     Progress,
@@ -290,6 +291,52 @@ def list_market_plans(
         for plan, _project, user, profile in rows
     ]
     return {"items": items, "has_more": has_more}
+
+
+def list_my_plans(db: Session, user_id: int) -> dict:
+    """当前用户所有项目下的计划，按 week_start 倒序；每周每项目仅一条（唯一键保证）。"""
+
+    rows = (
+        db.query(TrainingPlan, FitnessProject)
+        .join(FitnessProject, FitnessProject.id == TrainingPlan.project_id)
+        .filter(FitnessProject.user_id == user_id)
+        .order_by(TrainingPlan.week_start.desc(), TrainingPlan.id.desc())
+        .all()
+    )
+
+    plan_ids = [plan.id for plan, _project in rows]
+    exercise_counts: dict[int, int] = {}
+    day_counts: dict[int, int] = {}
+    if plan_ids:
+        exercise_counts = dict(
+            db.query(TrainingPlanDay.plan_id, func.count(TrainingPlanItem.id))
+            .join(TrainingPlanItem, TrainingPlanItem.day_id == TrainingPlanDay.id)
+            .filter(TrainingPlanDay.plan_id.in_(plan_ids))
+            .group_by(TrainingPlanDay.plan_id)
+            .all()
+        )
+        day_counts = dict(
+            db.query(TrainingPlanDay.plan_id, func.count(TrainingPlanDay.id))
+            .filter(TrainingPlanDay.plan_id.in_(plan_ids))
+            .group_by(TrainingPlanDay.plan_id)
+            .all()
+        )
+
+    items = [
+        PlanMineCard(
+            plan_id=plan.id,
+            project_id=project.id,
+            project_name=project.project_name,
+            week_start=plan.week_start,
+            is_public=plan.is_public,
+            title=plan.title or "未命名方案",
+            price=float(plan.price or 0),
+            exercise_count=exercise_counts.get(plan.id, 0),
+            day_count=day_counts.get(plan.id, 0),
+        ).model_dump()
+        for plan, project in rows
+    ]
+    return {"items": items}
 
 
 def get_market_plan(db: Session, plan_id: int, viewer_id: int) -> dict:

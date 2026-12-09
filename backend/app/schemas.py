@@ -156,6 +156,20 @@ class PlanCopyRequest(BaseModel):
     project_id: int = Field(..., gt=0)
 
 
+class PlanMineCard(BaseModel):
+    """「我的方案」列表项：跨项目汇总，前端直接渲染与发布。"""
+
+    plan_id: int
+    project_id: int
+    project_name: str
+    week_start: date
+    is_public: bool
+    title: str
+    price: float
+    exercise_count: int
+    day_count: int
+
+
 class ProfileUpdateRequest(BaseModel):
     nickname: str = Field(..., max_length=50)
     bio: str = Field(default="", max_length=200)
