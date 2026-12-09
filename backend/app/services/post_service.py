@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session, joinedload
 from ..errors import AppError
 from ..models import Post, PostComment, PostLike, User
 from ..utils import fmt_dt
+from .access import assert_owner
 
 
 def _parse_images(raw: str | None) -> list[str]:
@@ -127,8 +128,8 @@ def create_post(db: Session, user: User, content: str, images: list[str]) -> dic
 
 def delete_post(db: Session, user: User, post_id: int) -> None:
     post = get_post(db, post_id)
-    if post.user_id != user.id:
-        raise AppError(404, "动态不存在或已删除")
+    # hide=True：删别人的动态按 404 处理，不暴露该动态是否存在。
+    assert_owner(post, user.id, hide=True)
     db.delete(post)
     db.commit()
 
@@ -221,10 +222,18 @@ def create_comment(db: Session, user: User, post_id: int, content: str) -> dict:
 def delete_comment(db: Session, user: User, comment_id: int) -> None:
     comment = db.get(PostComment, comment_id)
     if not comment:
-        raise AppError(404, "评论不存在或已删除")
+        raise AppError(404, "评论不存在")
+
+    # 允许两类人删除：评论作者本人、动态作者。
+    # 其余情况统一返回 404 而不是 403：社交模块不向调用方暴露评论是否存在，
+    # 这是既定产品语义，不要"顺手统一"成 403。
     post = db.get(Post, comment.post_id)
-    if comment.user_id != user.id and (post is None or post.user_id != user.id):
-        raise AppError(404, "评论不存在或已删除")
+    if comment.user_id == user.id:
+        pass
+    elif post is not None and post.user_id == user.id:
+        pass
+    else:
+        raise AppError(404, "评论不存在")
 
     post_id = comment.post_id
     db.delete(comment)

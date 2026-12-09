@@ -3,15 +3,17 @@
 各 router 里散落的 `if obj.user_id != user_id: raise HTTPException(403)` 逐步换成它。
 """
 
-from fastapi import HTTPException
+from ..errors import AppError
 
 
-def assert_owner(db_obj, user_id: int) -> None:
-    """资源不存在抛 404；存在但不属于该用户抛 403。"""
+def assert_owner(db_obj, user_id: int, hide: bool = False) -> None:
+    """资源不存在抛 404；不属于该用户默认抛 403，hide=True 时也抛 404（不暴露存在性）。"""
     if db_obj is None:
-        raise HTTPException(status_code=404, detail="资源不存在")
+        raise AppError(404, "资源不存在")
     if db_obj.user_id != user_id:
-        raise HTTPException(status_code=403, detail="无权操作")
+        if hide:
+            raise AppError(404, "资源不存在")
+        raise AppError(403, "无权操作")
 
 
 def assert_project_owner(db, project_id: int, user_id: int):
@@ -20,7 +22,7 @@ def assert_project_owner(db, project_id: int, user_id: int):
 
     project = db.get(FitnessProject, project_id) if project_id else None
     if project is None:
-        raise HTTPException(status_code=404, detail="项目不存在")
+        raise AppError(404, "项目不存在")
     if project.user_id != user_id:
-        raise HTTPException(status_code=403, detail="无权操作")
+        raise AppError(403, "无权操作")
     return project
