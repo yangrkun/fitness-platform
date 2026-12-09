@@ -1,7 +1,7 @@
 # AGENTS.md · 项目交接说明
 
 > 这份文件是给**任何接手本项目的 AI 编码助手**看的。读完它再动代码，能省掉 90% 的摸索。
-> 最后更新：2026-12-09（信息架构改造 P1 完成之后）。
+> 最后更新：2026-12-09（P4 关注 + 私信完成之后）。
 > 改完任何一批功能，请顺手更新本文件里的「当前进度」和「接口/数据表」两节。
 
 ---
@@ -10,7 +10,7 @@
 
 AI 健身教练（Web + 可装到桌面）：用户描述目标与条件 → 大模型基于 RAG 知识库对话 → 生成结构化周训练计划 → 打卡记录进度。现在正在把它从「单用户工具」扩成「带社区的 App」。
 
-演示账号：`demo / FitDemo2026!`
+演示账号：`demo / FitDemo2026!`。另外两个演示账号 `kai`、`lin` 同密码（答辩演示双人私信用）。
 
 ---
 
@@ -35,16 +35,20 @@ Vue3 + Vite（前端）｜FastAPI + SQLAlchemy（后端）｜MySQL 8（业务数
 ```
 backend/app/
   main.py            FastAPI 入口（含 /api/uploads 静态挂载）
-  models.py          12 张表的 ORM 定义
-  routers/           user / captcha / fitness_project / chat / plan / llm / post / upload
-  services/          业务逻辑（plan_service 里是提示词与落库；post_service 动态；profile_service 主页）
+  models.py          14 张表的 ORM 定义
+  routers/           user / captcha / fitness_project / chat / plan / llm / post / upload / social
+  services/          业务逻辑（plan_service 提示词与落库；post_service 动态；profile_service 主页计数；
+                     access.py 统一的 assert_owner / assert_project_owner）
   exercise_library.py  37 条动作库（名称/别名/步骤/要点/常见错误）
 frontend/src/
   views/             HomeView 首页、ProjectListView 项目、ChatView 对话、PlanView 计划、
+                     CoachView 教练（我的方案 / 方案市场）、PlanMarketDetailView 方案详情、
                      CommunityView 社区动态流、PostDetailView 动态详情、UserProfileView 个人主页、
+                     MessagesView 会话列表、MessageChatView 聊天页、
                      ProfileView 我的、LegalView 协议、LoginView / RegisterView
   components/        TabBar 底部导航、LegalGate 首启协议弹窗、ProjectFormModal、CaptchaField、
-                     ToastHost、ConfirmDialog、UserAvatar、PostCard、PostComposer
+                     ToastHost、ConfirmDialog、UserAvatar、PostCard、PostComposer、ExerciseSheet
+  utils/             fx.js（fxPrice / fxWeekRange）、time.js（fxChatTime）
   router/index.js    路由 + 登录拦截
   api/index.js       所有接口封装（统一 res.data.data 取数）
 sql/                 init.sql 建表、seed_demo.sql 演示数据
@@ -53,7 +57,7 @@ docs/                答辩稿等，**已加入 .git/info/exclude，不进 git**
 
 ---
 
-## 3. 数据模型（12 张表）
+## 3. 数据模型（14 张表）
 
 | 表 | 关键字段 | 说明 |
 |---|---|---|
@@ -68,6 +72,8 @@ docs/                答辩稿等，**已加入 .git/info/exclude，不进 git**
 | post | user_id, content, images_json, like_count, comment_count | 社区动态，计数冗余存储 |
 | post_like | post_id, user_id | `UNIQUE(post_id, user_id)`，点赞幂等 |
 | post_comment | post_id, user_id, content | 评论 |
+| user_follow | follower_id, followee_id | `UNIQUE(follower_id, followee_id)`，关注幂等 |
+| direct_message | from_user_id, to_user_id, content(500), is_read | `INDEX(to_user_id, id)`，增量拉取与未读统计 |
 | llm_call_log | tokens, cost, latency | 成本统计，`/api/llm/stats` |
 
 ---
@@ -83,6 +89,8 @@ docs/                答辩稿等，**已加入 .git/info/exclude，不进 git**
 - 计划：`POST /plan/generate`、`GET /plan/current?project_id&week_start`、`GET /plan/exercises`、`POST|DELETE /plan/checkin`
 - 方案市场（P3）：`GET /plan/market`（公开方案列表，`before_id+limit`）、`GET /plan/market/{id}`、`GET /plan/mine`（我的全部计划）、`POST /plan/{id}/publish`、`POST /plan/{id}/copy`（body `project_id`，同周冲突 409）
 - 动态：`GET /post/list?user_id&before_id&limit`、`GET /post/detail/{id}`、`POST /post/create`、`DELETE /post/{id}`、`POST|DELETE /post/like`、`GET /post/comment/list`、`POST /post/comment`、`DELETE /post/comment/{id}`
+- 关注（P4）：`POST|DELETE /follow/{user_id}`（幂等，关注自己 400）、`GET /follow/following|followers?user_id`
+- 私信（P4）：`GET /message/conversations`（一次聚合 SQL 出最后一条 + 未读数）、`GET /message/with/{user_id}?before_id&after_id&limit`（**before_id 翻旧、after_id 拉新**）、`POST /message/send`（body `to_user_id, content`）、`POST /message/read/{user_id}`、`GET /message/unread-count`
 - 上传：`POST /upload/image`（multipart，字段名 `file`，返回 `/api/uploads/xxx.jpg`）
 - 统计：`GET /llm/stats?days=1..30`、`GET /health`
 
@@ -101,6 +109,8 @@ docs/                答辩稿等，**已加入 .git/info/exclude，不进 git**
 9. **404 / 403 语义不要统一**：社交模块（删动态、删评论）一律返回 404 隐藏资源是否存在；项目、方案返回 403。`assert_owner(obj, user_id, hide=True)` 就是给前者用的。`test_api.py` 里有断言写死了「项目不存在或不属于当前用户」的文案，别改成 403。
 10. **复制方案是快照**：`copy_plan` 必须 new 对象再 add，绝不能把源 day/item 挂到新 plan 上（会把原作者的方案搬空）。同周冲突靠唯一键 `uk_training_plan_project_week` + `IntegrityError` 兜底，不要改成先查后插。
 11. **弹窗不要用 `<Transition>` 包**：`ConfirmDialog` 曾经因为 enter/leave 类打架卡在 `opacity: 0`（视觉白屏、v-if 摘不掉）。现在统一用 CSS keyframes 入场，新组件照这个写。
+12. **轮询只拉增量**：聊天页用当前最大 id 当 `after_id`，会话列表也是静默刷新。别每 3 秒重拉整页——`with` 接口的 `after_id` 就是为这个加的，删掉它等于轮询退化。
+13. **轮询必须能被关掉**：`onUnmounted` 里 `stopPolling()`（`clearInterval`）+ `removeEventListener('visibilitychange')`；定时器内部先判 `document.visibilityState === 'visible'`。漏一个就会在后台一直发请求。
 
 ---
 
@@ -109,10 +119,11 @@ docs/                答辩稿等，**已加入 .git/info/exclude，不进 git**
 - 底部 4 个 Tab：首页 `/`、教练 `/coach`、社区 `/community`、我的 `/me`
 - 教练 `/coach`：分段切换「我的方案」/「方案市场」。我的方案可发布（标题/简介/价格）与下架（二次确认）；方案市场卡片点进 `/coach/:planId`，底部「解锁并加入我的项目」→ 选项目 → 复制（演示环境不接支付）
 - 聊天页、计划页左上角返回都是回首页，不是项目列表
-- Tab 只在 `meta.tab: true` 的页面显示；聊天页、计划页、动态详情、个人主页、登录注册、协议页不显示
+- Tab 只在 `meta.tab: true` 的页面显示；聊天页、计划页、动态详情、个人主页、会话列表、私信聊天页、登录注册、协议页不显示
 - 项目列表 `/projects`：**P2 已删掉重复的「今日训练」看板**，只保留项目卡片；首页才是唯一的今日训练入口
 - 社区 `/community`：动态流（发布弹窗、九宫格图、点赞、评论数、删除自己的）；详情 `/post/:id` 带评论列表；个人主页 `/u/:userId` 本人/他人共用，本人可改昵称、简介、头像
-- 「我的」页头像卡可进自己的主页，统计为：训练项目 / 本周完成 / 发布动态
+- 「我的」页头像卡可进自己的主页，统计为：训练项目 / 本周完成 / 发布动态；菜单区有「消息」入口，带总未读角标（>99 显示 99+）
+- 私信（P4）：`/messages` 会话列表、`/messages/:userId` 聊天页，都不带底部 Tab；两个页面各自 3 秒轮询，切后台停、回来立即补一次；从主页「私信」按钮可直接进聊天页
 - PWA：`public/manifest.webmanifest` + `sw.js`（只缓存外壳，不缓存 JS/CSS）+ `icons/`。nginx 对 `/sw.js` 设 `no-cache`
 - 我的页面「本周完成」只算当前项目，与首页数字保持一致
 
@@ -120,9 +131,9 @@ docs/                答辩稿等，**已加入 .git/info/exclude，不进 git**
 
 ## 7. 当前进度与下一步
 
-**已完成**：登录注册 + 图形验证码（懒触发风控）、项目 CRUD、SSE 流式对话、两阶段 RAG、结构化周计划、动作库与「怎么做」弹层、打卡、历史分页、LLM 成本统计、GitHub Actions CI、CI 镜像本地运行、底部 Tab + 首页 + 我的 + 协议页 + PWA（P1）；个人主页、发图文动态、动态流、点赞评论、图片上传（P2）；**P3 方案市场：发布 / 下架 / 市场列表 / 详情 / 解锁复制到自己项目，权限统一到 `services/access.py` 的 `assert_owner`，87 条测试**。
+**已完成**：登录注册 + 图形验证码（懒触发风控）、项目 CRUD、SSE 流式对话、两阶段 RAG、结构化周计划、动作库与「怎么做」弹层、打卡、历史分页、LLM 成本统计、GitHub Actions CI、CI 镜像本地运行、底部 Tab + 首页 + 我的 + 协议页 + PWA（P1）；个人主页、发图文动态、动态流、点赞评论、图片上传（P2）；**P3 方案市场：发布 / 下架 / 市场列表 / 详情 / 解锁复制到自己项目，权限统一到 `services/access.py` 的 `assert_owner`，87 条测试**；**P4 关注 + 私信：关注/粉丝列表、主页关注按钮与计数、会话列表、聊天页（历史分页 + 增量拉取 + 标已读）、3 秒轮询、我的页总未读红点，103 条测试**。
 
-**下一步（P4）**：关注 + 私信（3 秒轮询，不做 WebSocket），任务书见 `NEXT.md`。再往后：P5 地图找场馆（高德）+ Mock 验证码登录、P6 seed 全量演示数据 + 测试补齐 + README + 答辩稿。
+**下一步（P5）**：地图找附近场馆（高德）+ Mock 验证码登录（验证码直接显示在页面上）。具体范围未与用户最终确认，见 `NEXT.md`。再往后 P6 收尾：测试补齐、README、答辩稿、`test_social.py` 断言 msg。
 
 **已确认的产品决策（别自己改回去）**
 
@@ -138,7 +149,7 @@ docs/                答辩稿等，**已加入 .git/info/exclude，不进 git**
 
 - 演示数据一律进 `sql/seed_demo.sql`，**不许手动点出来**，否则 `down -v` 就没了
 - 一批功能一个 commit，推上去等 CI 绿再开下一批
-- 后端新增接口要补 pytest（当前 87 条）
+- 后端新增接口要补 pytest（当前 103 条）
 - 响应式优先：主要使用场景是手机，CSS 断点参考 640 / 720 / 900
 - `docs/` 不进 git（答辩材料个人向）
 
