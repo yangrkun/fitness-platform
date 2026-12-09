@@ -124,6 +124,26 @@ def test_read_messages_clears_unread(client, auth_headers, make_user, session_fa
     assert after.json()["data"]["unread_count"] == 0
 
 
+def test_message_increment_with_after_id(
+    client, auth_headers, make_user, session_factory
+):
+    alice_id = _uid(session_factory, "alice")
+    bob = make_user("bob")
+    bob_id = _uid(session_factory, "bob")
+
+    first = _send(client, auth_headers, bob_id, "m1").json()["data"]["id"]
+    assert _send(client, auth_headers, bob_id, "m2").status_code == 200
+    assert _send(client, auth_headers, bob_id, "m3").status_code == 200
+
+    response = client.get(
+        f"/api/message/with/{alice_id}?after_id={first}", headers=bob
+    )
+    assert response.status_code == 200
+    assert response.json()["msg"] == "查询成功"
+    contents = [item["content"] for item in response.json()["data"]["items"]]
+    assert contents == ["m3", "m2"]
+
+
 def test_message_pagination_with_before_id(
     client, auth_headers, make_user, session_factory
 ):

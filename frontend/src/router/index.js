@@ -26,6 +26,18 @@ const routes = [
     meta: { requiresAuth: true }
   },
   {
+    path: '/messages',
+    name: 'messages',
+    component: () => import('../views/MessagesView.vue'),
+    meta: { requiresAuth: true }
+  },
+  {
+    path: '/messages/:userId',
+    name: 'message',
+    component: () => import('../views/MessageChatView.vue'),
+    meta: { requiresAuth: true }
+  },
+  {
     path: '/community',
     name: 'community',
     component: () => import('../views/CommunityView.vue'),

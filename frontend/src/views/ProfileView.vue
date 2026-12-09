@@ -1,8 +1,13 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 
 import UserAvatar from '../components/UserAvatar.vue'
-import { getCurrentPlan, getMyProfile, listProjects } from '../api'
+import {
+  getCurrentPlan,
+  getMyProfile,
+  getUnreadCount,
+  listProjects
+} from '../api'
 import { useAuthStore } from '../stores/auth'
 
 const auth = useAuthStore()
@@ -14,6 +19,7 @@ const profile = ref(null)
 const loading = ref(true)
 const weekDone = ref(0)
 const weekTotal = ref(0)
+const unreadCount = ref(0)
 
 function getMonday(date = new Date()) {
   const base = new Date(date.getFullYear(), date.getMonth(), date.getDate())
@@ -73,13 +79,36 @@ async function load() {
   }
 }
 
+async function loadUnread() {
+  try {
+    const data = await getUnreadCount()
+    unreadCount.value = data.unread_count
+  } catch {
+    // 未读角标是辅助信息，失败时静默保留旧值
+  }
+}
+
+function handleVisibility() {
+  if (document.visibilityState === 'visible') {
+    loadUnread()
+  }
+}
+
 function logout() {
   auth.logout()
   localStorage.removeItem(LAST_PROJECT_KEY)
   window.location.href = '/login'
 }
 
-onMounted(load)
+onMounted(() => {
+  load()
+  loadUnread()
+  document.addEventListener('visibilitychange', handleVisibility)
+})
+
+onUnmounted(() => {
+  document.removeEventListener('visibilitychange', handleVisibility)
+})
 </script>
 
 <template>
@@ -122,6 +151,26 @@ onMounted(load)
         <router-link :to="profileLink" class="menu-item">
           <span>我的主页</span>
           <span class="arrow">›</span>
+        </router-link>
+        <router-link :to="{ name: 'messages' }" class="menu-item">
+          <span class="menu-label">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path
+                d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v8A2.5 2.5 0 0 1 17.5 17H10l-4.2 3v-3H6.5A2.5 2.5 0 0 1 4 14.5v-8Z"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linejoin="round"
+              />
+              <path d="M8.4 9.2h7.2M8.4 12.4h4.6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+            </svg>
+            消息
+          </span>
+          <span class="menu-right">
+            <span v-if="unreadCount > 0" class="unread-badge">
+              {{ unreadCount > 99 ? '99+' : unreadCount }}
+            </span>
+            <span class="arrow">›</span>
+          </span>
         </router-link>
         <router-link :to="{ name: 'projects' }" class="menu-item">
           <span>我的项目</span>
@@ -281,6 +330,38 @@ onMounted(load)
   color: #a8b5ab;
   font-size: 18px;
   line-height: 1;
+}
+
+.menu-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.menu-label svg {
+  width: 18px;
+  height: 18px;
+  color: var(--brand);
+}
+
+.menu-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.unread-badge {
+  display: grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #e4574a;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
 }
 
 .menu-item.static {

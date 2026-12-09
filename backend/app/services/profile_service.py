@@ -17,6 +17,7 @@ from ..models import (
     TrainingPlanDay,
     TrainingPlanItem,
     User,
+    UserFollow,
     UserProfile,
 )
 from ..utils import fmt_dt
@@ -70,8 +71,32 @@ def build_profile(db: Session, user: User, viewer: User) -> dict:
         .scalar()
         or 0
     )
+    following_count = (
+        db.query(func.count(UserFollow.id))
+        .filter(UserFollow.follower_id == user.id)
+        .scalar()
+        or 0
+    )
+    follower_count = (
+        db.query(func.count(UserFollow.id))
+        .filter(UserFollow.followee_id == user.id)
+        .scalar()
+        or 0
+    )
 
     is_me = viewer.id == user.id
+    is_following = False
+    if not is_me:
+        is_following = (
+            db.query(UserFollow.id)
+            .filter(
+                UserFollow.follower_id == viewer.id,
+                UserFollow.followee_id == user.id,
+            )
+            .first()
+            is not None
+        )
+
     payload = {
         "id": user.id,
         "username": user.username,
@@ -81,6 +106,9 @@ def build_profile(db: Session, user: User, viewer: User) -> dict:
         "join_time": user.create_time.strftime("%Y-%m-%d") if user.create_time else None,
         "post_count": int(post_count),
         "like_received": int(like_received),
+        "following_count": int(following_count),
+        "follower_count": int(follower_count),
+        "is_following": is_following,
         "is_me": is_me,
     }
 

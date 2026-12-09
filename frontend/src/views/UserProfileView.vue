@@ -7,10 +7,11 @@ import PostCard from '../components/PostCard.vue'
 import UserAvatar from '../components/UserAvatar.vue'
 import {
   deletePost,
+  followUser,
   getPostFeed,
   getUserProfile,
   likePost,
-  unlikePost,
+  unfollowUser,
   updateMyProfile,
   uploadImage
 } from '../api'
@@ -39,6 +40,7 @@ const saving = ref(false)
 const form = ref({ nickname: '', bio: '', avatar: '' })
 const avatarUploading = ref(false)
 const avatarInput = ref(null)
+const followBusy = ref(false)
 
 const myName = computed(() => profile.value?.nickname || '')
 
@@ -74,6 +76,28 @@ async function loadMore() {
   } finally {
     loadingMore.value = false
   }
+}
+
+async function toggleFollow() {
+  if (!profile.value || profile.value.is_me || followBusy.value) return
+  const wasFollowing = profile.value.is_following
+  followBusy.value = true
+  try {
+    const data = wasFollowing
+      ? await unfollowUser(profile.value.id)
+      : await followUser(profile.value.id)
+    profile.value.is_following = !wasFollowing
+    profile.value.follower_count = data.follower_count
+  } catch (error) {
+    toast.error(error.message || '操作失败')
+  } finally {
+    followBusy.value = false
+  }
+}
+
+function openMessage() {
+  if (!profile.value) return
+  router.push(`/messages/${profile.value.id}`)
 }
 
 async function toggleLike(post) {
@@ -226,6 +250,19 @@ watch(() => route.params.userId, load)
                 <span v-if="profile.is_me" class="me-tag">我</span>
               </p>
             </div>
+            <div v-if="!profile.is_me" class="follow-actions">
+              <button
+                :class="['btn', 'btn-sm', profile.is_following ? 'btn-ghost' : 'btn-primary']"
+                type="button"
+                :disabled="followBusy"
+                @click="toggleFollow"
+              >
+                {{ profile.is_following ? '已关注' : '关注' }}
+              </button>
+              <button class="btn btn-ghost btn-sm" type="button" @click="openMessage">
+                私信
+              </button>
+            </div>
             <button
               v-if="profile.is_me"
               class="btn btn-ghost btn-sm edit-btn"
@@ -239,6 +276,9 @@ watch(() => route.params.userId, load)
           <p v-if="profile.bio" class="bio">{{ profile.bio }}</p>
           <p v-else class="bio muted">{{ profile.is_me ? '写一句简介，让别人知道你在练什么。' : '这个人很懒，还没写简介。' }}</p>
 
+          <p class="social-line">
+            关注 {{ profile.following_count }} · 粉丝 {{ profile.follower_count }} · 动态 {{ profile.post_count }}
+          </p>
           <p class="joined">加入于 {{ profile.join_time }}</p>
 
           <div :class="['stats', { two: !profile.is_me }]">
@@ -301,8 +341,7 @@ watch(() => route.params.userId, load)
     </main>
 
     <Teleport to="body">
-      <Transition name="edit">
-        <div v-if="editOpen" class="edit-mask" @click.self="!saving && (editOpen = false)">
+      <div v-if="editOpen" class="edit-mask" @click.self="!saving && (editOpen = false)">
           <section class="edit-sheet" role="dialog" aria-label="编辑资料">
             <header class="edit-head">
               <h2>编辑资料</h2>
@@ -341,8 +380,7 @@ watch(() => route.params.userId, load)
               </button>
             </footer>
           </section>
-        </div>
-      </Transition>
+      </div>
     </Teleport>
 
     <ConfirmDialog
@@ -460,6 +498,19 @@ watch(() => route.params.userId, load)
   flex-shrink: 0;
 }
 
+.follow-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: 8px;
+}
+
+.social-line {
+  margin: 10px 0 0;
+  color: var(--ink-3);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
 .bio {
   margin: 14px 0 0;
   color: var(--ink-2);
@@ -473,7 +524,7 @@ watch(() => route.params.userId, load)
 }
 
 .joined {
-  margin: 8px 0 0;
+  margin: 4px 0 0;
   color: #a3b0a7;
   font-size: 11px;
 }
@@ -481,9 +532,9 @@ watch(() => route.params.userId, load)
 .stats {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
-  margin-top: 16px;
-  padding-top: 14px;
+  gap: 6px;
+  margin-top: 12px;
+  padding-top: 10px;
   border-top: 1px dashed var(--line);
 }
 
@@ -497,7 +548,7 @@ watch(() => route.params.userId, load)
 
 .stat strong {
   display: block;
-  font-size: 19px;
+  font-size: 17px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
@@ -505,9 +556,9 @@ watch(() => route.params.userId, load)
 
 .stat span {
   display: block;
-  margin-top: 2px;
+  margin-top: 1px;
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: 10px;
 }
 
 .posts-head {
@@ -568,6 +619,7 @@ watch(() => route.params.userId, load)
   padding: 20px;
   background: rgba(12, 30, 22, 0.42);
   backdrop-filter: blur(4px);
+  animation: edit-overlay-in 0.16s ease-out;
 }
 
 .edit-sheet {
@@ -578,6 +630,7 @@ watch(() => route.params.userId, load)
   border-radius: 24px;
   background: #ffffff;
   box-shadow: var(--shadow-lg);
+  animation: edit-sheet-in 0.18s ease-out;
 }
 
 .edit-head {
@@ -615,14 +668,24 @@ watch(() => route.params.userId, load)
   margin-top: 18px;
 }
 
-.edit-enter-active,
-.edit-leave-active {
-  transition: opacity 0.18s ease;
+@keyframes edit-overlay-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
-.edit-enter-from,
-.edit-leave-to {
-  opacity: 0;
+@keyframes edit-sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 @media (max-width: 640px) {

@@ -178,3 +178,43 @@ export function updateMyProfile(payload) {
 export function getUserProfile(userId) {
   return http.get(`/user/${userId}/profile`).then((res) => res.data.data)
 }
+
+/* ---------------- 关注 ---------------- */
+
+export function followUser(userId) {
+  return http.post(`/follow/${userId}`).then((res) => res.data.data)
+}
+
+export function unfollowUser(userId) {
+  return http.delete(`/follow/${userId}`).then((res) => res.data.data)
+}
+
+/* ---------------- 私信 ---------------- */
+
+export function getMessageConversations() {
+  return http.get('/message/conversations').then((res) => res.data.data)
+}
+
+export function getMessagesWith(
+  userId,
+  { beforeId = null, afterId = null, limit = 20 } = {}
+) {
+  const params = { limit }
+  if (beforeId) params.before_id = beforeId
+  if (afterId) params.after_id = afterId
+  return http
+    .get(`/message/with/${userId}`, { params })
+    .then((res) => res.data.data)
+}
+
+export function sendDirectMessage(payload) {
+  return http.post('/message/send', payload).then((res) => res.data.data)
+}
+
+export function readDirectMessages(userId) {
+  return http.post(`/message/read/${userId}`).then((res) => res.data.data)
+}
+
+export function getUnreadCount() {
+  return http.get('/message/unread-count').then((res) => res.data.data)
+}

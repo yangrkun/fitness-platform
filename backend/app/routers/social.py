@@ -284,6 +284,7 @@ def conversations(
 def messages_with(
     user_id: int,
     before_id: int | None = Query(default=None, gt=0),
+    after_id: int | None = Query(default=None, gt=0),
     limit: int = Query(default=20, ge=1, le=50),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -305,6 +306,8 @@ def messages_with(
     )
     if before_id:
         query = query.filter(DirectMessage.id < before_id)
+    if after_id:
+        query = query.filter(DirectMessage.id > after_id)
 
     rows = query.order_by(DirectMessage.id.desc()).limit(limit + 1).all()
     has_more = len(rows) > limit
