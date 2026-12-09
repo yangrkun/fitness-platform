@@ -32,6 +32,8 @@ WSL 通过 9p 挂载访问 Windows 盘时，git 的 stat 缓存和 diff 读文�
 
 拿不准的时候，永远信 `/tmp` 里的副本，不要信 `/mnt/c` 上的 `git diff`。
 
+3. **假未暂存**：`git status` 一直显示某文件 `M`（甚至 `git diff --stat` 显示删了几十行），但 `sha1sum` 对比 `/tmp` 副本和 `git show HEAD:文件` 完全一致。这种情况下**不要 commit**——一提交就会真的把内容删掉。确认一致后直接放着，或者 `git update-index --refresh`，别去"修"。（2026-12-09 在 `sql/seed_demo.sql` 上出现过，P4 seed 那段 25 行被反复误报为已删除。）
+
 ## 绝对不要做的事
 
 - 不要做教练/用户身份区分（已否决）
