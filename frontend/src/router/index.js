@@ -3,9 +3,32 @@ import { createRouter, createWebHistory } from 'vue-router'
 const routes = [
   {
     path: '/',
+    name: 'home',
+    component: () => import('../views/HomeView.vue'),
+    meta: { requiresAuth: true, tab: true }
+  },
+  {
+    path: '/projects',
     name: 'projects',
     component: () => import('../views/ProjectListView.vue'),
-    meta: { requiresAuth: true }
+    meta: { requiresAuth: true, tab: true }
+  },
+  {
+    path: '/community',
+    name: 'community',
+    component: () => import('../views/CommunityView.vue'),
+    meta: { requiresAuth: true, tab: true }
+  },
+  {
+    path: '/me',
+    name: 'profile',
+    component: () => import('../views/ProfileView.vue'),
+    meta: { requiresAuth: true, tab: true }
+  },
+  {
+    path: '/legal/:doc(privacy|terms)',
+    name: 'legal',
+    component: () => import('../views/LegalView.vue')
   },
   {
     path: '/login',
@@ -49,7 +72,7 @@ router.beforeEach((to) => {
   }
 
   if ((to.name === 'login' || to.name === 'register') && token) {
-    return { name: 'projects' }
+    return { name: 'home' }
   }
 
   return true

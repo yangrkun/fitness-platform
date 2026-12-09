@@ -1,0 +1,275 @@
+<script setup>
+import { computed, onMounted, ref } from 'vue'
+
+import { getCurrentPlan, listProjects } from '../api'
+import { useAuthStore } from '../stores/auth'
+
+const auth = useAuthStore()
+
+const LAST_PROJECT_KEY = 'fitness_last_project_id'
+
+const projects = ref([])
+const loading = ref(true)
+const weekDone = ref(0)
+const weekTotal = ref(0)
+
+function getMonday(date = new Date()) {
+  const base = new Date(date.getFullYear(), date.getMonth(), date.getDate())
+  base.setDate(base.getDate() - ((base.getDay() + 6) % 7))
+  return base
+}
+
+function formatDateOnly(date) {
+  return [
+    date.getFullYear(),
+    String(date.getMonth() + 1).padStart(2, '0'),
+    String(date.getDate()).padStart(2, '0')
+  ].join('-')
+}
+
+const weekStart = formatDateOnly(getMonday())
+
+const username = computed(() => auth.username || '训练者')
+const userInitial = computed(() => username.value.slice(0, 1).toUpperCase())
+const weekPercent = computed(() =>
+  weekTotal.value ? Math.round((weekDone.value / weekTotal.value) * 100) : 0
+)
+
+async function load() {
+  loading.value = true
+  try {
+    projects.value = await listProjects()
+    // 只统计「当前项目」，与首页今日卡片保持一致，避免两个页面报出不同的本周数字。
+    const stored = Number(localStorage.getItem(LAST_PROJECT_KEY))
+    const active = projects.value.find((project) => project.id === stored) || projects.value[0] || null
+    const plan = active ? await getCurrentPlan(active.id, weekStart).catch(() => null) : null
+    let done = 0
+    let total = 0
+    if (plan) {
+      plan.days
+        .filter((day) => !day.is_rest)
+        .flatMap((day) => day.items)
+        .forEach((item) => {
+          total += 1
+          if (item.completed) done += 1
+        })
+    }
+    weekDone.value = done
+    weekTotal.value = total
+  } catch {
+    projects.value = []
+  } finally {
+    loading.value = false
+  }
+}
+
+function logout() {
+  auth.logout()
+  localStorage.removeItem(LAST_PROJECT_KEY)
+  window.location.href = '/login'
+}
+
+onMounted(load)
+</script>
+
+<template>
+  <div class="profile-page">
+    <header class="profile-top">
+      <div class="container">
+        <p class="eyebrow">ME</p>
+        <h1>我的</h1>
+      </div>
+    </header>
+
+    <main class="container">
+      <section class="id-card">
+        <span class="big-avatar">{{ userInitial }}</span>
+        <div class="id-text">
+          <h2>{{ username }}</h2>
+          <p>已加入 {{ projects.length }} 个训练项目</p>
+        </div>
+      </section>
+
+      <section class="stats">
+        <div class="stat">
+          <strong>{{ projects.length }}</strong>
+          <span>训练项目</span>
+        </div>
+        <div class="stat">
+          <strong>{{ loading ? '—' : `${weekDone}/${weekTotal}` }}</strong>
+          <span>本周完成</span>
+        </div>
+        <div class="stat">
+          <strong>{{ loading ? '—' : `${weekPercent}%` }}</strong>
+          <span>本周进度</span>
+        </div>
+      </section>
+
+      <section class="menu">
+        <router-link :to="{ name: 'projects' }" class="menu-item">
+          <span>我的项目</span>
+          <span class="arrow">›</span>
+        </router-link>
+        <router-link :to="{ name: 'community' }" class="menu-item">
+          <span>社区与我的发布</span>
+          <span class="arrow">›</span>
+        </router-link>
+        <router-link :to="{ name: 'legal', params: { doc: 'privacy' } }" class="menu-item">
+          <span>隐私政策</span>
+          <span class="arrow">›</span>
+        </router-link>
+        <router-link :to="{ name: 'legal', params: { doc: 'terms' } }" class="menu-item">
+          <span>用户协议</span>
+          <span class="arrow">›</span>
+        </router-link>
+      </section>
+
+      <section class="menu">
+        <div class="menu-item static">
+          <span>版本</span>
+          <span class="muted">1.0.0 · 演示环境</span>
+        </div>
+      </section>
+
+      <button class="logout" type="button" @click="logout">退出登录</button>
+    </main>
+  </div>
+</template>
+
+<style scoped>
+.profile-page {
+  min-height: 100vh;
+  padding-bottom: 24px;
+}
+
+.profile-top {
+  padding: 26px 0 14px;
+}
+
+.profile-top h1 {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 800;
+  letter-spacing: -0.035em;
+}
+
+.id-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  background: #ffffff;
+  box-shadow: var(--shadow-sm);
+}
+
+.big-avatar {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  flex-shrink: 0;
+  border-radius: 18px;
+  background: var(--brand-soft);
+  color: var(--brand-deep);
+  font-size: 22px;
+  font-weight: 900;
+}
+
+.id-text h2 {
+  margin: 0 0 4px;
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.id-text p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.stat {
+  padding: 15px 12px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.72);
+  text-align: center;
+}
+
+.stat strong {
+  display: block;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.stat span {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.menu {
+  margin-top: 12px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: #ffffff;
+}
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 15px 16px;
+  font-size: 14px;
+  font-weight: 700;
+  border-bottom: 1px solid #f1f4ee;
+}
+
+.menu-item:last-child {
+  border-bottom: none;
+}
+
+.menu-item:active {
+  background: var(--surface-soft);
+}
+
+.menu-item .arrow {
+  color: #a8b5ab;
+  font-size: 18px;
+  line-height: 1;
+}
+
+.menu-item.static {
+  cursor: default;
+}
+
+.menu-item .muted {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.logout {
+  width: 100%;
+  margin-top: 16px;
+  padding: 14px;
+  border: 1px solid rgba(196, 71, 58, 0.22);
+  border-radius: 16px;
+  background: #ffffff;
+  color: var(--danger);
+  font-size: 14px;
+  font-weight: 800;
+}
+</style>

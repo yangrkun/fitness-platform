@@ -1,0 +1,134 @@
+<script setup>
+import { computed } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+
+const route = useRoute()
+const router = useRouter()
+
+const LAST_PROJECT_KEY = 'fitness_last_project_id'
+
+const tabs = [
+  { key: 'home', label: '首页', to: { name: 'home' } },
+  { key: 'coach', label: '教练', to: null },
+  { key: 'community', label: '社区', to: { name: 'community' } },
+  { key: 'profile', label: '我的', to: { name: 'profile' } }
+]
+
+const activeKey = computed(() => {
+  if (route.name === 'community') return 'community'
+  if (route.name === 'profile') return 'profile'
+  if (route.name === 'chat') return 'coach'
+  return 'home'
+})
+
+// 教练 tab 依赖当前项目上下文：有记住的项目就直接进对话，否则先去项目列表。
+function openCoach() {
+  const projectId = Number(localStorage.getItem(LAST_PROJECT_KEY))
+  if (Number.isInteger(projectId) && projectId > 0) {
+    router.push({ name: 'chat', params: { projectId } })
+    return
+  }
+  router.push({ name: 'projects' })
+}
+</script>
+
+<template>
+  <nav class="tabbar" aria-label="主导航">
+    <div class="tabbar-inner">
+      <template v-for="tab in tabs" :key="tab.key">
+        <button
+          v-if="!tab.to"
+          type="button"
+          :class="['tab-item', { active: activeKey === tab.key }]"
+          @click="openCoach"
+        >
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path
+              d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v8A2.5 2.5 0 0 1 17.5 17H10l-4.2 3v-3H6.5A2.5 2.5 0 0 1 4 14.5v-8Z"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linejoin="round"
+            />
+            <path d="M8.4 9.2h7.2M8.4 12.4h4.6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+          </svg>
+          <span>{{ tab.label }}</span>
+        </button>
+        <router-link
+          v-else
+          :to="tab.to"
+          :class="['tab-item', { active: activeKey === tab.key }]"
+        >
+          <svg v-if="tab.key === 'home'" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path
+              d="M4 10.6 12 4l8 6.6V19a1.4 1.4 0 0 1-1.4 1.4h-4v-5.6H9.4v5.6h-4A1.4 1.4 0 0 1 4 19v-8.4Z"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linejoin="round"
+            />
+          </svg>
+          <svg v-else-if="tab.key === 'community'" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle cx="9" cy="8.4" r="3.1" stroke="currentColor" stroke-width="1.7" />
+            <path d="M3.6 19.4c0-2.9 2.4-5.2 5.4-5.2s5.4 2.3 5.4 5.2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+            <path d="M15.6 5.6a3 3 0 0 1 0 5.7M17.2 14.6c2 .5 3.4 2.3 3.4 4.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+          </svg>
+          <svg v-else viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle cx="12" cy="8.2" r="3.4" stroke="currentColor" stroke-width="1.7" />
+            <path d="M5 20c0-3.5 3.1-6 7-6s7 2.5 7 6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+          </svg>
+          <span>{{ tab.label }}</span>
+        </router-link>
+      </template>
+    </div>
+  </nav>
+</template>
+
+<style scoped>
+.tabbar {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 40;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  border-top: 1px solid rgba(224, 231, 220, 0.9);
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(14px);
+}
+
+.tabbar-inner {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  width: min(560px, 100%);
+  margin: 0 auto;
+}
+
+.tab-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 9px 0 8px;
+  border: none;
+  background: transparent;
+  color: #8c9a91;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  transition: color 0.18s ease;
+}
+
+.tab-item svg {
+  width: 23px;
+  height: 23px;
+}
+
+.tab-item.active {
+  color: var(--brand);
+}
+
+.tab-item:active {
+  opacity: 0.7;
+}
+
+</style>

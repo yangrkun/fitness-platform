@@ -122,7 +122,7 @@ async function loadAll() {
     historyError.value = error.message
     if (error.message.includes('项目不存在') || error.message.includes('无权')) {
       toast.error(error.message)
-      router.replace('/')
+      router.replace({ name: 'projects' })
     }
   } finally {
     loadingHistory.value = false
@@ -487,7 +487,7 @@ function onKeydown(event) {
 }
 
 function goBack() {
-  router.push('/')
+  router.push({ name: 'projects' })
 }
 </script>
 
