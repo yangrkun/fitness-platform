@@ -8,6 +8,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     Numeric,
     SmallInteger,
@@ -325,3 +326,55 @@ class PostComment(Base):
 
     post: Mapped["Post"] = relationship(back_populates="comments")
     user: Mapped["User"] = relationship()
+
+
+class UserFollow(Base):
+    __tablename__ = "user_follow"
+    __table_args__ = (
+        UniqueConstraint(
+            "follower_id",
+            "followee_id",
+            name="uk_user_follow_pair",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(ID_TYPE, primary_key=True, autoincrement=True)
+    follower_id: Mapped[int] = mapped_column(
+        ID_TYPE,
+        ForeignKey("user.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    followee_id: Mapped[int] = mapped_column(
+        ID_TYPE,
+        ForeignKey("user.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    create_time: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.now, nullable=False
+    )
+
+
+class DirectMessage(Base):
+    __tablename__ = "direct_message"
+    __table_args__ = (
+        Index("idx_direct_message_to_id", "to_user_id", "id"),
+    )
+
+    id: Mapped[int] = mapped_column(ID_TYPE, primary_key=True, autoincrement=True)
+    from_user_id: Mapped[int] = mapped_column(
+        ID_TYPE,
+        ForeignKey("user.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    to_user_id: Mapped[int] = mapped_column(
+        ID_TYPE,
+        ForeignKey("user.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    content: Mapped[str] = mapped_column(String(500), nullable=False)
+    is_read: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    create_time: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.now, nullable=False
+    )

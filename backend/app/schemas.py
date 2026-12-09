@@ -157,6 +157,11 @@ class PlanCopyRequest(BaseModel):
     project_id: int = Field(..., gt=0)
 
 
+class MessageSendRequest(BaseModel):
+    to_user_id: int = Field(..., gt=0)
+    content: str = Field(default="")
+
+
 class PlanMineCard(BaseModel):
     """「我的方案」列表项：跨项目汇总，前端直接渲染与发布。"""
 
