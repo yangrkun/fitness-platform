@@ -15,6 +15,23 @@
 5. **演示数据只写 `sql/seed_demo.sql`**，不要靠在页面上手点造数据。
 6. **一批功能一个 commit**，推 GitHub 等 CI 绿再开下一批。仓库 `https://github.com/yangrkun/fitness-platform`。
 
+## /mnt/c 上的 git 陷阱（踩过两次，务必按这个判）
+
+WSL 通过 9p 挂载访问 Windows 盘时，git 的 stat 缓存和 diff 读文件都会出错，表现为两种假象：
+
+1. **假干净**：文件内容改了，`git status` / `git diff` 却显示没改动。判断是否真改，用哈希对比：
+   ```bash
+   git hash-object 文件    # 与 git rev-parse HEAD:文件 对比，不同才是真改了
+   ```
+   确认改了但 `git add` 不生效时，先 `touch 文件` 再 `git add`。
+
+2. **假截断**：`git diff` 输出的末尾可能是半行，甚至显示文件被截断、删掉了几十行。**不要据此去"修复"文件**。正确做法是把工作区和 HEAD 都复制到 /tmp 再比：
+   ```bash
+   cp sql/init.sql /tmp/i.sql && git show HEAD:sql/init.sql > /tmp/h.sql && diff /tmp/i.sql /tmp/h.sql
+   ```
+
+拿不准的时候，永远信 `/tmp` 里的副本，不要信 `/mnt/c` 上的 `git diff`。
+
 ## 绝对不要做的事
 
 - 不要做教练/用户身份区分（已否决）
