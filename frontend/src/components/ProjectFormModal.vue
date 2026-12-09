@@ -125,7 +125,6 @@ function submit() {
 
 <template>
   <Teleport to="body">
-    <Transition name="modal">
       <div v-if="open" class="overlay" @click.self="close">
         <div class="modal" role="dialog" aria-modal="true" :aria-label="editing ? '编辑健身项目' : '创建健身项目'">
           <div class="modal-head">
@@ -279,7 +278,6 @@ function submit() {
           </form>
         </div>
       </div>
-    </Transition>
   </Teleport>
 </template>
 
@@ -360,27 +358,32 @@ function submit() {
   background: var(--surface-soft);
 }
 
-.modal-enter-active,
-.modal-leave-active {
-  transition: opacity 0.22s ease;
+.overlay {
+  animation: overlay-in 0.16s ease-out;
 }
 
-.modal-enter-active .modal,
-.modal-leave-active .modal {
-  transition:
-    transform 0.22s ease,
-    opacity 0.22s ease;
+.modal {
+  animation: dialog-in 0.18s ease-out;
 }
 
-.modal-enter-from,
-.modal-leave-to {
-  opacity: 0;
+@keyframes overlay-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
-.modal-enter-from .modal,
-.modal-leave-to .modal {
-  opacity: 0;
-  transform: translateY(14px) scale(0.985);
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 @media (max-width: 640px) {

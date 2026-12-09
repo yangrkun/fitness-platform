@@ -12,32 +12,30 @@ const emit = defineEmits(['confirm', 'cancel'])
 
 <template>
   <Teleport to="body">
-    <Transition name="modal">
-      <div v-if="open" class="overlay" @click.self="!loading && emit('cancel')">
-        <div class="dialog" role="alertdialog" aria-modal="true" :aria-label="title">
-          <div class="dialog-icon">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
-              <path d="M12 8v5m0 3.2v.1" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
-              <path
-                d="M10.3 4.3 2.9 17.1A2 2 0 0 0 4.6 20h14.8a2 2 0 0 0 1.7-2.9L13.7 4.3a2 2 0 0 0-3.4 0Z"
-                stroke="currentColor"
-                stroke-width="1.5"
-                stroke-linejoin="round"
-              />
-            </svg>
-          </div>
-          <h3>{{ title }}</h3>
-          <p>{{ message }}</p>
-          <div class="dialog-actions">
-            <button class="btn btn-ghost" type="button" :disabled="loading" @click="emit('cancel')">取消</button>
-            <button class="btn btn-danger" type="button" :disabled="loading" @click="emit('confirm')">
-              <span v-if="loading" class="spinner" />
-              {{ loading ? '处理中…' : confirmText }}
-            </button>
-          </div>
+    <div v-if="open" class="overlay" @click.self="!loading && emit('cancel')">
+      <div class="dialog" role="alertdialog" aria-modal="true" :aria-label="title">
+        <div class="dialog-icon">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+            <path d="M12 8v5m0 3.2v.1" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
+            <path
+              d="M10.3 4.3 2.9 17.1A2 2 0 0 0 4.6 20h14.8a2 2 0 0 0 1.7-2.9L13.7 4.3a2 2 0 0 0-3.4 0Z"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linejoin="round"
+            />
+          </svg>
+        </div>
+        <h3>{{ title }}</h3>
+        <p>{{ message }}</p>
+        <div class="dialog-actions">
+          <button class="btn btn-ghost" type="button" :disabled="loading" @click="emit('cancel')">取消</button>
+          <button class="btn btn-danger" type="button" :disabled="loading" @click="emit('confirm')">
+            <span v-if="loading" class="spinner" />
+            {{ loading ? '处理中…' : confirmText }}
+          </button>
         </div>
       </div>
-    </Transition>
+    </div>
   </Teleport>
 </template>
 
@@ -94,26 +92,31 @@ const emit = defineEmits(['confirm', 'cancel'])
   margin-top: 24px;
 }
 
-.modal-enter-active,
-.modal-leave-active {
-  transition: opacity 0.2s ease;
+.overlay {
+  animation: overlay-in 0.16s ease-out;
 }
 
-.modal-enter-active .dialog,
-.modal-leave-active .dialog {
-  transition:
-    transform 0.2s ease,
-    opacity 0.2s ease;
+.dialog {
+  animation: dialog-in 0.18s ease-out;
 }
 
-.modal-enter-from,
-.modal-leave-to {
-  opacity: 0;
+@keyframes overlay-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
-.modal-enter-from .dialog,
-.modal-leave-to .dialog {
-  opacity: 0;
-  transform: translateY(10px) scale(0.98);
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 </style>
