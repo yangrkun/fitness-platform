@@ -65,7 +65,6 @@ const showTab = computed(() => Boolean(route.meta.tab) && auth.isLoggedIn)
   .chat-compose,
   .comment-bar,
   .detail-actions,
-  .toast-host,
   .profile-panel,
   .overlay,
   .gate,
