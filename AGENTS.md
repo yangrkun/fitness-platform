@@ -1,7 +1,7 @@
 # AGENTS.md · 项目交接说明
 
 > 这份文件是给**任何接手本项目的 AI 编码助手**看的。读完它再动代码，能省掉 90% 的摸索。
-> 最后更新：2026-12-10（P5 平台化完成之后）。
+> 最后更新：2026-12-10（P6 预约闭环完成 + 底部 5 Tab 改版之后）。
 > 改完任何一批功能，请顺手更新本文件里的「当前进度」和「接口/数据表」两节。
 
 ---
@@ -35,8 +35,8 @@ Vue3 + Vite（前端）｜FastAPI + SQLAlchemy（后端）｜MySQL 8（业务数
 ```
 backend/app/
   main.py            FastAPI 入口（含 /api/uploads 静态挂载）
-  models.py          15 张表的 ORM 定义
-  routers/           user / captcha / fitness_project / chat / plan / llm / post / upload / social
+  models.py          16 张表的 ORM 定义
+  routers/           user / captcha / fitness_project / chat / plan / llm / post / upload / social / booking
   services/          业务逻辑（plan_service 提示词与落库；post_service 动态；profile_service 主页计数；
                      access.py 统一的 assert_owner / assert_project_owner）
   exercise_library.py  37 条动作库（名称/别名/步骤/要点/常见错误）
@@ -45,7 +45,7 @@ frontend/src/
                      CoachView 教练（我的方案 / 方案市场）、PlanMarketDetailView 方案详情、
                      CommunityView 社区动态流、PostDetailView 动态详情、UserProfileView 个人主页、
                      MessagesView 会话列表、MessageChatView 聊天页、
-                     PlacesView 附近场馆、PlaceDetailView 场馆详情、
+                     PlacesView 附近场馆、PlaceDetailView 场馆详情、BookingView 我的预约、
                      ProfileView 我的、LegalView 协议、LoginView / RegisterView
   components/        TabBar 底部导航、LegalGate 首启协议弹窗、ProjectFormModal、CaptchaField、
                      ToastHost、ConfirmDialog、UserAvatar、PostCard、PostComposer、ExerciseSheet、
@@ -60,7 +60,7 @@ docs/                答辩稿等，**已加入 .git/info/exclude，不进 git**
 
 ---
 
-## 3. 数据模型（15 张表）
+## 3. 数据模型（16 张表）
 
 | 表 | 关键字段 | 说明 |
 |---|---|---|
@@ -78,6 +78,7 @@ docs/                答辩稿等，**已加入 .git/info/exclude，不进 git**
 | user_follow | follower_id, followee_id | `UNIQUE(follower_id, followee_id)`，关注幂等 |
 | direct_message | from_user_id, to_user_id, content(500), is_read | `INDEX(to_user_id, id)`，增量拉取与未读统计 |
 | sms_code | phone, code, expire_at, used | 演示验证码，5 分钟有效，60 秒限频 |
+| booking | user_id, place_id, place_name, place_address, place_lng/lat, booking_time, status | 场馆预约；**场馆信息是快照存库**，不依赖高德实时数据；`status` 只有 pending / cancelled，过期不写库，序列化时按 `booking_time` 临时算成 finished |
 | llm_call_log | tokens, cost, latency | 成本统计，`/api/llm/stats` |
 
 ---
@@ -95,7 +96,8 @@ docs/                答辩稿等，**已加入 .git/info/exclude，不进 git**
 - 动态：`GET /post/list?user_id&before_id&limit`、`GET /post/detail/{id}`、`POST /post/create`、`DELETE /post/{id}`、`POST|DELETE /post/like`、`GET /post/comment/list`、`POST /post/comment`、`DELETE /post/comment/{id}`
 - 关注（P4）：`POST|DELETE /follow/{user_id}`（幂等，关注自己 400）、`GET /follow/following|followers?user_id`
 - 私信（P4）：`GET /message/conversations`（一次聚合 SQL 出最后一条 + 未读数）、`GET /message/with/{user_id}?before_id&after_id&limit`（**before_id 翻旧、after_id 拉新**）、`POST /message/send`（body `to_user_id, content`）、`POST /message/read/{user_id}`、`GET /message/unread-count`
-- 场馆（P5）：**前端直连高德 JS API，没有后端接口**。`utils/amap.js` 动态加载脚本（Key 走 `VITE_AMAP_KEY`），`AMap.PlaceSearch.searchNearBy` 搜周边 5 公里，`utils/geo.js` 的 `filterPois` 过滤掉公园内部小点
+- 场馆（P5）：**前端直连高德 JS API，没有后端接口**。`utils/amap.js` 动态加载脚本（Key 走 `VITE_AMAP_KEY`），`AMap.PlaceSearch.searchNearBy` 搜周边 5 公里，`utils/geo.js` 的 `filterPois` 过滤掉公园内部小点。**高德即使加 `extensions:'all'` 也不返回 `biz_time`，营业时间一律显示「暂无营业时间」，这是接口限制不是 bug**
+- 预约（P6）：`POST /booking`（body `place_id, place_name, place_address, place_lng, place_lat, booking_time`）、`GET /booking/mine?before_id&limit`、`POST /booking/{id}/cancel`。规则：时间早于现在 400「预约时间已过」；同一用户同一场馆同一天已有 pending 返回 409「这天已经约过了」；别人的预约 404「预约不存在」；非 pending 取消 400「只有待使用的预约可以取消」
 - 上传：`POST /upload/image`（multipart，字段名 `file`，返回 `/api/uploads/xxx.jpg`）
 - 统计：`GET /llm/stats?days=1..30`、`GET /health`
 
@@ -118,21 +120,31 @@ docs/                答辩稿等，**已加入 .git/info/exclude，不进 git**
 13. **轮询必须能被关掉**：`onUnmounted` 里 `stopPolling()`（`clearInterval`）+ `removeEventListener('visibilitychange')`；定时器内部先判 `document.visibilityState === 'visible'`。漏一个就会在后台一直发请求。
 14. **高德 Key 只走环境变量**：`VITE_AMAP_KEY` / `VITE_AMAP_SECURITY` 在 `frontend/.env.local`（本地）和根 `.env`（Docker build args）。`.dockerignore` 排除了 `.env*`，所以**只改文件不重新 build 不会生效**。无 Key 时 `amap.js` 直接 reject，页面走降级卡，CI 才不会挂。
 15. **路由 state 不能塞 reactive Proxy**：`history.pushState` 做结构化克隆，Proxy 会导致克隆失败、退化整页跳转。传之前展开成普通对象（`{ ...place }`）。场馆详情页就是靠这条把 poi 数据带过去的。
+16. **返回按钮统一用 `goBack(fallback)`**：历史里有上一页就 `router.back()`，没有（用户直接输 URL 进来）才 `router.replace(fallback)`。**绝对不要用 `router.push` 做返回**——消息页曾经因此变成 `/messages → /messages/6 → /messages` 的来回循环（已修，`724edf6`）。
+17. **预约状态不要写库改成 finished**：库里只有 pending / cancelled，过期状态在 `_serialize` 里按时间算出来。写回库里会让「已取消」和「已过期」混在一起，取消规则就判断错了。
+18. **在 `/mnt/c` 上改文件后用 WSL 提交**：Windows 侧写完文件、WSL 里 `git add`，git 通过 9p 读到的是空白内容，**文件大小一样、`git diff --stat` 只显示 `1 insertion(+)`**，看起来成功了其实提交了空文件。正确写法见 `CLAUDE.md` 第四种陷阱：`cp` 到 `/tmp` → `git hash-object -w` → `git update-index --cacheinfo`，提交后 `git show HEAD:文件 | sha1sum` 复核。
 
 ---
 
-## 6. 前端信息架构（2026-12 改造）
+## 6. 前端信息架构（5 Tab 版，2026-12-10 改版）
 
-- 底部 4 个 Tab：首页 `/`、教练 `/coach`、社区 `/community`、我的 `/me`
-- 教练 `/coach`：分段切换「我的方案」/「方案市场」。我的方案可发布（标题/简介/价格）与下架（二次确认）；方案市场卡片点进 `/coach/:planId`，底部「解锁并加入我的项目」→ 选项目 → 复制（演示环境不接支付）
-- 聊天页、计划页左上角返回都是回首页，不是项目列表
-- Tab 只在 `meta.tab: true` 的页面显示；聊天页、计划页、动态详情、个人主页、会话列表、私信聊天页、登录注册、协议页不显示
-- 项目列表 `/projects`：**P2 已删掉重复的「今日训练」看板**，只保留项目卡片；首页才是唯一的今日训练入口
+- 底部 5 个 Tab：社区 `/community`、消息 `/messages`、**首页 `/`（居中，44px 浅绿圆底）**、商城 `/coach`、我的 `/me`。进站默认落首页
+  - 商城 Tab 带 `query: { tab: 'market' }`，进去直接选中「方案市场」栏；页头标题是「商城」，副标题「教练方案 · 演示环境不支持真实支付」
+  - `/projects`（项目列表）也归到「商城」那格高亮
+  - 中间圆底**只在激活时上底色**，非激活是透明（否则在别的页面看着像首页一直选中）
+- Tab 只在 `meta.tab: true` 的页面显示；聊天页、计划页、动态详情、个人主页、私信聊天页、登录注册、协议页不显示。`/messages` 现在是 Tab 根页面，**不放返回箭头**
+- 首页结构（去重后）：欢迎卡 → 4 宫格（新建计划 / 我的方案 / 附近场馆 / 我的预约）→ 我的项目横滑 → 最新动态
+  - 欢迎卡右侧「开始」：有项目进当前项目对话页，没项目打开建项目弹窗
+  - 项目数为 0 时，「新建计划」那格隐藏，改为欢迎卡下方一张主色大卡「开始制定第一个计划」，宫格剩 3 格
+  - **宫格不要再放社区/消息/我的**——这三个已由底部 Tab 承担，放上去就是重复入口（用户明确要求砍掉的）
+- 新建项目走 `components/ProjectFormModal.vue`，三个入口共用：首页大卡、首页宫格「新建计划」、项目列表顶部「+ 新建项目」。创建成功 toast 后 `router.replace('/project/{id}/chat')` 直达对话页，不走「回首页再点一次」
+- 聊天页、计划页左上角返回用 `goBack`，回到进入前的页面
+- 项目列表 `/projects`：只保留项目卡片 + 顶部新建按钮，**P2 已删掉重复的「今日训练」看板**，首页才是唯一的今日训练入口
 - 社区 `/community`：动态流（发布弹窗、九宫格图、点赞、评论数、删除自己的）；详情 `/post/:id` 带评论列表；个人主页 `/u/:userId` 本人/他人共用，本人可改昵称、简介、头像
-- 「我的」页头像卡可进自己的主页，统计为：训练项目 / 本周完成 / 发布动态；菜单区有「消息」入口，带总未读角标（>99 显示 99+）
-- 私信（P4）：`/messages` 会话列表、`/messages/:userId` 聊天页，都不带底部 Tab；两个页面各自 3 秒轮询，切后台停、回来立即补一次；从主页「私信」按钮可直接进聊天页
-- 场馆（P5）：首页宫格「附近场馆」→ `/places` 列表（健身房/公园，5 公里内）→ `/places/:id` 详情（地图标记 + 预约按钮，**预约是占位，P6 接**）
-- 首页（P5）：顶部欢迎卡（问候 + 今日训练进度 + 开始）+ 8 宫格（今日训练/我的方案/方案市场/附近场馆/社区/消息/我的预约·灰/我的）+ 我的项目横滑
+- 「我的」页头像卡可进自己的主页，统计为：训练项目 / 本周完成 / 发布动态
+- 私信（P4）：`/messages` 会话列表、`/messages/:userId` 聊天页；两个页面各自 3 秒轮询，切后台停、回来立即补一次；从主页「私信」按钮可直接进聊天页
+- 场馆（P5）：首页宫格「附近场馆」→ `/places` 列表（健身房/公园，5 公里内）→ `/places/:id` 详情（地图标记 + 预约弹窗 + 营业信息卡）
+- 预约（P6）：详情页「预约」→ 选日期时间 → 提交 → 首页宫格「我的预约」或我的页进 `/booking` 看列表，可取消
 - 全站视觉（P5）：`styles/main.css` 里一组 CSS 变量（`--radius-card` / `--shadow-card` / `--color-primary` / `--bg-page` 等），新组件一律用变量，不要写死颜色；`components/PageHeader.vue` 是统一标题栏
 - PWA：`public/manifest.webmanifest` + `sw.js`（只缓存外壳，不缓存 JS/CSS）+ `icons/`。nginx 对 `/sw.js` 设 `no-cache`
 - 我的页面「本周完成」只算当前项目，与首页数字保持一致
@@ -141,9 +153,15 @@ docs/                答辩稿等，**已加入 .git/info/exclude，不进 git**
 
 ## 7. 当前进度与下一步
 
-**已完成**：登录注册 + 图形验证码（懒触发风控）、项目 CRUD、SSE 流式对话、两阶段 RAG、结构化周计划、动作库与「怎么做」弹层、打卡、历史分页、LLM 成本统计、GitHub Actions CI、CI 镜像本地运行、底部 Tab + 首页 + 我的 + 协议页 + PWA（P1）；个人主页、发图文动态、动态流、点赞评论、图片上传（P2）；**P3 方案市场：发布 / 下架 / 市场列表 / 详情 / 解锁复制到自己项目，权限统一到 `services/access.py` 的 `assert_owner`，87 条测试**；**P4 关注 + 私信：关注/粉丝列表、主页关注按钮与计数、会话列表、聊天页（历史分页 + 增量拉取 + 标已读）、3 秒轮询、我的页总未读红点，103 条测试**；**P5 平台化：手机号验证码登录（演示码直接显示）、高德附近场馆（列表 + 详情 + 地图标记）、公园 POI 过滤、首页宫格化、全站视觉变量统一与 PageHeader，111 条测试**。
+**已完成**：登录注册 + 图形验证码（懒触发风控）、项目 CRUD、SSE 流式对话、两阶段 RAG、结构化周计划、动作库与「怎么做」弹层、打卡、历史分页、LLM 成本统计、GitHub Actions CI、CI 镜像本地运行、底部 Tab + 首页 + 我的 + 协议页 + PWA（P1）；个人主页、发图文动态、动态流、点赞评论、图片上传（P2）；**P3 方案市场：发布 / 下架 / 市场列表 / 详情 / 解锁复制到自己项目，权限统一到 `services/access.py` 的 `assert_owner`**；**P4 关注 + 私信：关注/粉丝列表、主页关注按钮与计数、会话列表、聊天页（历史分页 + 增量拉取 + 标已读）、3 秒轮询、我的页总未读红点**；**P5 平台化：手机号验证码登录（演示码直接显示）、高德附近场馆、公园 POI 过滤、首页宫格化、全站视觉变量统一与 PageHeader**；**P6 预约闭环：`booking` 表 + 3 个接口 + `BookingView` + 详情页预约弹窗，seed 两条演示预约；随后做了验收修补：消息页返回循环、首页与项目列表的新建计划入口、底部 5 Tab 改版 + 首页宫格去重（8 格 → 4 格）、方案市场并入「商城」。118 条测试**。
 
-**下一步（P6）**：场馆预约闭环（`booking` 表 + 3 个接口 + 我的预约页，把详情页那个占位的「预约」按钮接上）、视觉细节修补（详见 `NEXT.md` 里列的三处）、README 重写、`test_social.py` 补 msg 断言。再往后 P7 极简后台（用户看不到，排在最后）。答辩稿 `docs/答辩讲稿-终版.md` 还停在 P1 之前，需要单独重写。
+**当前主线**：用户在做最终验收，发现问题按「一个一个来」的方式逐个修，不批量开工。
+
+**待办**
+- 「我的」页目前还留着带未读角标的「消息」入口，而消息已经是底部 Tab，属于重复入口，下一轮验收时确认删不删
+- 答辩稿 `docs/答辩讲稿-终版.md` 还停在 P1 之前，缺 Tab / 首页 / PWA / 社区 / 方案市场 / 私信 / 场馆 / 预约 / 商城
+- P7 极简后台（用户看不到，排最后）
+- 预约时间只拦「早于现在」，没有上限（比如不许约 90 天以后）
 
 **已知缺口**：`user` 表没有 `phone` 字段，验证码登录靠 `u+后6位` 反推账号，两个手机号后六位相同会登进同一账号。演示碰不到，真上架必须补一列 `phone VARCHAR(20) UNIQUE`。
 
@@ -154,14 +172,16 @@ docs/                答辩稿等，**已加入 .git/info/exclude，不进 git**
 - 不接真实短信、不接微信/QQ 登录（个人主体拿不到资质）
 - 私信用轮询，不引入 WebSocket
 - 目标是「按上架标准做、能跑能演示」，不真的上架
+- **底部固定 5 个 Tab（社区/消息/首页/商城/我的），不再往宫格里塞 Tab 已有的入口**——旧文档里「不新增第 5 个 Tab、消息入口放我的页」那条已被用户推翻，别改回去
+- 首页形态以 P5 那版观感为基准（欢迎卡 + 宫格 + 服务平台感），后续只在其上修正
 
 ---
 
 ## 8. 工程约定
 
-- 演示数据一律进 `sql/seed_demo.sql`，**不许手动点出来**，否则 `down -v` 就没了
+- 演示数据一律进 `sql/seed_demo.sql`，**不许手动点出来**，否则 `down -v` 就没了。改完 seed 必须验证**导两遍幂等**（同一份脚本执行两次，各表条数不变），当前 seed 含两条演示预约：`9801` 明天 19:00 待使用、`9802` 三天前已取消
 - 一批功能一个 commit，推上去等 CI 绿再开下一批
-- 后端新增接口要补 pytest（当前 111 条）
+- 后端新增接口要补 pytest（当前 118 条）
 - 响应式优先：主要使用场景是手机，CSS 断点参考 640 / 720 / 900
 - `docs/` 不进 git（答辩材料个人向）
 
