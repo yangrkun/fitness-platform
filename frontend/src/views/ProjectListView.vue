@@ -167,7 +167,7 @@ function logout() {
         </div>
         <button class="btn btn-primary" type="button" @click="openCreate">
           <span class="plus">+</span>
-          创建新项目
+          新建项目
         </button>
       </section>
 
@@ -269,7 +269,7 @@ function logout() {
         <p class="eyebrow">START HERE</p>
         <h2>还没有训练项目</h2>
         <p>创建第一个项目，让 AI 教练了解你的目标、身体情况与饮食偏好。</p>
-        <button class="btn btn-primary" type="button" @click="openCreate">创建第一个项目</button>
+        <button class="btn btn-primary" type="button" @click="openCreate">新建项目</button>
       </div>
     </main>
 

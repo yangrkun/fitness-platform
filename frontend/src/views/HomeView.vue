@@ -2,8 +2,10 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
+import ProjectFormModal from '../components/ProjectFormModal.vue'
 import UserAvatar from '../components/UserAvatar.vue'
 import {
+  createProject,
   getCurrentPlan,
   getMyProfile,
   getPostFeed,
@@ -28,6 +30,8 @@ const activeProjectId = ref(null)
 const profile = ref(null)
 const unreadCount = ref(0)
 const latestPosts = ref([])
+const modalOpen = ref(false)
+const creating = ref(false)
 
 function localDateOnly(date = new Date()) {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate())
@@ -100,22 +104,52 @@ const coachLink = computed(() => {
   return { name: 'chat', params: { projectId: activeProject.value.id } }
 })
 
-const gridItems = computed(() => [
-  { key: 'today', label: '今日训练', icon: '🏋️', to: coachLink.value },
-  { key: 'my-plans', label: '我的方案', icon: '📋', to: { name: 'coach' } },
-  { key: 'market', label: '方案市场', icon: '🛍️', to: { name: 'coach' } },
-  { key: 'places', label: '附近场馆', icon: '📍', to: { name: 'places' } },
-  { key: 'community', label: '社区', icon: '💬', to: { name: 'community' } },
-  {
-    key: 'messages',
-    label: '消息',
-    icon: '✉️',
-    to: { name: 'messages' },
-    badge: unreadCount.value
-  },
-  { key: 'booking', label: '我的预约', icon: '📅', to: { name: 'booking' } },
-  { key: 'me', label: '我的', icon: '👤', to: { name: 'profile' } }
-])
+const gridItems = computed(() => {
+  const first = projects.value.length
+    ? { key: 'create', label: '新建计划', icon: '➕', action: 'create' }
+    : { key: 'today', label: '今日训练', icon: '🏋️', to: coachLink.value }
+  return [
+    first,
+    { key: 'my-plans', label: '我的方案', icon: '📋', to: { name: 'coach' } },
+    { key: 'market', label: '方案市场', icon: '🛍️', to: { name: 'coach' } },
+    { key: 'places', label: '附近场馆', icon: '📍', to: { name: 'places' } },
+    { key: 'community', label: '社区', icon: '💬', to: { name: 'community' } },
+    {
+      key: 'messages',
+      label: '消息',
+      icon: '✉️',
+      to: { name: 'messages' },
+      badge: unreadCount.value
+    },
+    { key: 'booking', label: '我的预约', icon: '📅', to: { name: 'booking' } },
+    { key: 'me', label: '我的', icon: '👤', to: { name: 'profile' } }
+  ]
+})
+
+function openCreate() {
+  modalOpen.value = true
+}
+
+function closeCreate() {
+  if (!creating.value) modalOpen.value = false
+}
+
+async function handleCreate(payload) {
+  if (creating.value) return
+  creating.value = true
+  try {
+    const data = await createProject(payload)
+    localStorage.setItem(LAST_PROJECT_KEY, String(data.project_id))
+    modalOpen.value = false
+    toast.success('项目已创建，开始和教练聊吧')
+    await load()
+    router.replace({ name: 'chat', params: { projectId: data.project_id } })
+  } catch (error) {
+    toast.error(error.message || '创建失败，请稍后重试')
+  } finally {
+    creating.value = false
+  }
+}
 
 async function loadUnread() {
   try {
@@ -226,9 +260,32 @@ onUnmounted(() => {
         </button>
       </section>
 
+      <button
+        v-if="!loading && !projects.length"
+        class="create-hero"
+        type="button"
+        @click="openCreate"
+      >
+        <span class="create-hero-icon">＋</span>
+        <span class="create-hero-copy">
+          <strong>开始制定第一个计划</strong>
+          <em>告诉教练你的目标，他会帮你排一周训练</em>
+        </span>
+        <span class="create-hero-arrow">→</span>
+      </button>
+
       <section class="entry-grid">
         <template v-for="item in gridItems" :key="item.key">
-          <router-link :to="item.to" class="entry-item">
+          <button
+            v-if="item.action === 'create'"
+            class="entry-item"
+            type="button"
+            @click="openCreate"
+          >
+            <span class="entry-icon">{{ item.icon }}</span>
+            <span class="entry-label">{{ item.label }}</span>
+          </button>
+          <router-link v-else :to="item.to" class="entry-item">
             <span class="entry-icon">{{ item.icon }}</span>
             <span class="entry-label">{{ item.label }}</span>
             <span v-if="item.badge > 0" class="entry-badge">
@@ -289,6 +346,14 @@ onUnmounted(() => {
         </div>
       </section>
     </main>
+
+    <ProjectFormModal
+      :open="modalOpen"
+      :project="null"
+      :loading="creating"
+      @close="closeCreate"
+      @submit="handleCreate"
+    />
   </div>
 </template>
 
@@ -598,6 +663,65 @@ onUnmounted(() => {
   font-variant-numeric: tabular-nums;
 }
 
+.create-hero {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  margin-top: 14px;
+  padding: 18px;
+  border: none;
+  border-radius: var(--radius-card);
+  background: linear-gradient(135deg, var(--brand), var(--brand-deep));
+  color: #ffffff;
+  text-align: left;
+  box-shadow: 0 14px 32px rgba(12, 61, 42, 0.18);
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+
+.create-hero:active {
+  transform: scale(0.985);
+  box-shadow: 0 8px 20px rgba(12, 61, 42, 0.16);
+}
+
+.create-hero-icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.18);
+  font-size: 22px;
+}
+
+.create-hero-copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.create-hero-copy strong {
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.create-hero-copy em {
+  color: rgba(255, 255, 255, 0.78);
+  font-size: 12.5px;
+  font-style: normal;
+  line-height: 1.5;
+}
+
+.create-hero-arrow {
+  flex-shrink: 0;
+  color: rgba(255, 255, 255, 0.8);
+  font-size: 18px;
+}
+
 .welcome-start {
   flex-shrink: 0;
   padding: 10px 20px;
@@ -658,6 +782,12 @@ onUnmounted(() => {
   color: #ffffff;
   font-size: 10px;
   font-weight: 800;
+}
+
+@media (max-width: 480px) {
+  .create-hero-arrow {
+    display: none;
+  }
 }
 
 @media (max-width: 375px) {
