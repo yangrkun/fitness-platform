@@ -17,6 +17,7 @@ from ..schemas import (
     PhoneRequest,
     ProfileUpdateRequest,
     RegisterRequest,
+    UsernameUpdateRequest,
 )
 from ..security import create_access_token, hash_password, verify_password
 from ..services import captcha as captcha_service
@@ -139,11 +140,26 @@ def login_by_code(payload: CodeLoginRequest, db: Session = Depends(get_db)):
     if record.code != payload.code.strip():
         raise AppError(400, "验证码不正确")
 
-    username = f"u{phone[-6:]}"
-    user = db.query(User).filter(User.username == username).first()
+    # 先按真手机号找；老账号没 phone 就回退按 u+后6位 找；都没有才注册
+    user = db.query(User).filter(User.phone == phone).first()
     if user is None:
+        candidate = db.query(User).filter(User.username == f"u{phone[-6:]}").first()
+        if candidate is not None and candidate.phone in (None, phone):
+            user = candidate
+            if candidate.phone is None:
+                # 老规则注册的账号，第一次用手机号登录就把手机号补上
+                candidate.phone = phone
+    if user is None:
+        base = f"u{phone[-6:]}"
+        username = base
+        serial = 1
+        # 后 6 位撞了（不同手机号）就加后缀，不能再错登进别人的账号
+        while db.query(User.id).filter(User.username == username).first():
+            serial += 1
+            username = f"{base}_{serial}"
         user = User(
             username=username,
+            phone=phone,
             password=hash_password(secrets.token_urlsafe(24)),
         )
         db.add(user)
@@ -184,6 +200,33 @@ def update_profile(
         db, user, payload.nickname, payload.bio, avatar
     )
     return ok(data, "已保存")
+
+
+@router.put("/username", summary="修改我的 ID")
+def update_username(
+    payload: UsernameUpdateRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if not verify_password(payload.password, user.password):
+        raise AppError(400, "密码不正确")
+
+    new_name = payload.username.strip()
+    if new_name == user.username:
+        return ok({"username": user.username}, "ID 没有变化")
+
+    taken = db.query(User.id).filter(User.username == new_name).first()
+    if taken:
+        raise AppError(400, "这个 ID 已经被占用了，换一个试试")
+
+    user.username = new_name
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise AppError(400, "这个 ID 已经被占用了，换一个试试")
+
+    return ok({"username": user.username}, "ID 已更新")
 
 
 @router.get("/{user_id}/profile", summary="他人主页")

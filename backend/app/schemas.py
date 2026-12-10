@@ -45,6 +45,21 @@ class LoginRequest(BaseModel):
         return value
 
 
+class UsernameUpdateRequest(BaseModel):
+    """改 ID：10 位纯数字，可反复改，不能和别人重复。"""
+
+    username: str = Field(..., max_length=20)
+    password: str = Field(..., min_length=1, max_length=128)
+
+    @field_validator("username")
+    @classmethod
+    def validate_username(cls, value: str) -> str:
+        value = value.strip()
+        if len(value) != 10 or not value.isdigit():
+            raise ValueError("ID 必须是 10 位数字")
+        return value
+
+
 class PhoneRequest(BaseModel):
     phone: str = Field(default="", max_length=20)
 

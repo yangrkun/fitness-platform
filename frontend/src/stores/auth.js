@@ -29,6 +29,10 @@ export const useAuthStore = defineStore('auth', {
       if (this.isAdmin) localStorage.setItem('fitness_is_admin', '1')
       else localStorage.removeItem('fitness_is_admin')
     },
+    setUsername(name) {
+      this.username = name
+      localStorage.setItem('fitness_username', name)
+    },
     logout() {
       this.token = ''
       this.username = ''

@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 
 import PageHeader from '../components/PageHeader.vue'
 import UserAvatar from '../components/UserAvatar.vue'
@@ -7,11 +7,14 @@ import {
   getCurrentPlan,
   getMyProfile,
   getUnreadCount,
-  listProjects
+  listProjects,
+  updateUsername
 } from '../api'
+import { useToast } from '../composables/useToast'
 import { useAuthStore } from '../stores/auth'
 
 const auth = useAuthStore()
+const toast = useToast()
 
 const LAST_PROJECT_KEY = 'fitness_last_project_id'
 
@@ -21,6 +24,12 @@ const loading = ref(true)
 const weekDone = ref(0)
 const weekTotal = ref(0)
 const unreadCount = ref(0)
+
+// 改 ID 弹窗
+const idOpen = ref(false)
+const idSaving = ref(false)
+const idError = ref('')
+const idForm = reactive({ username: '', password: '' })
 
 function getMonday(date = new Date()) {
   const base = new Date(date.getFullYear(), date.getMonth(), date.getDate())
@@ -46,6 +55,48 @@ const profileLink = computed(() =>
     : { name: 'profile' }
 )
 const postCount = computed(() => profile.value?.post_count ?? 0)
+const currentId = computed(() => profile.value?.username || auth.username || '')
+
+function openIdModal() {
+  // 老账号（demo / kai / u327381 这种）不是 10 位数字，不预填，让用户自己输新的
+  idForm.username = /^\d{10}$/.test(currentId.value) ? currentId.value : ''
+  idForm.password = ''
+  idError.value = ''
+  idOpen.value = true
+}
+
+function closeIdModal() {
+  if (!idSaving.value) idOpen.value = false
+}
+
+async function saveId() {
+  const value = idForm.username.trim()
+  if (!/^\d{10}$/.test(value)) {
+    idError.value = 'ID 必须是 10 位数字'
+    return
+  }
+  if (!idForm.password) {
+    idError.value = '请输入登录密码'
+    return
+  }
+  if (value === currentId.value) {
+    idError.value = '这已经是当前 ID 了'
+    return
+  }
+  idSaving.value = true
+  idError.value = ''
+  try {
+    const data = await updateUsername(value, idForm.password)
+    auth.setUsername(data.username)
+    if (profile.value) profile.value = { ...profile.value, username: data.username }
+    idOpen.value = false
+    toast.success('ID 已更新')
+  } catch (error) {
+    idError.value = error.message || '保存失败，请稍后重试'
+  } finally {
+    idSaving.value = false
+  }
+}
 
 async function load() {
   loading.value = true
@@ -181,6 +232,13 @@ onUnmounted(() => {
           <span>我的项目</span>
           <span class="arrow">›</span>
         </router-link>
+        <button class="menu-item" type="button" @click="openIdModal">
+          <span>我的 ID</span>
+          <span class="menu-right">
+            <span class="muted">{{ currentId }}</span>
+            <span class="arrow">›</span>
+          </span>
+        </button>
         <router-link :to="{ name: 'community' }" class="menu-item">
           <span>社区与我的发布</span>
           <span class="arrow">›</span>
@@ -204,6 +262,53 @@ onUnmounted(() => {
 
       <button class="logout" type="button" @click="logout">退出登录</button>
     </main>
+
+    <div v-if="idOpen" class="modal-backdrop" @click.self="closeIdModal">
+      <section class="id-modal" role="dialog" aria-modal="true" aria-labelledby="id-title">
+        <p class="eyebrow">MY ID</p>
+        <h2 id="id-title">修改我的 ID</h2>
+        <p class="id-hint">10 位数字，可以反复改，但不能和别人重复。改完用新 ID 也能登录。</p>
+
+        <label class="id-field">
+          <span>新的 ID</span>
+          <input
+            v-model="idForm.username"
+            class="input"
+            type="text"
+            inputmode="numeric"
+            maxlength="10"
+            placeholder="例：2026121038"
+            @input="idForm.username = idForm.username.replace(/\D/g, '')"
+            @keyup.enter="saveId"
+          />
+        </label>
+
+        <label class="id-field">
+          <span>登录密码</span>
+          <input
+            v-model="idForm.password"
+            class="input"
+            type="password"
+            maxlength="128"
+            placeholder="确认是你本人操作"
+            autocomplete="current-password"
+            @keyup.enter="saveId"
+          />
+        </label>
+
+        <p v-if="idError" class="id-error">{{ idError }}</p>
+
+        <div class="id-actions">
+          <button class="btn btn-ghost" type="button" :disabled="idSaving" @click="closeIdModal">
+            取消
+          </button>
+          <button class="btn btn-primary" type="button" :disabled="idSaving" @click="saveId">
+            <span v-if="idSaving" class="spinner" />
+            {{ idSaving ? '保存中…' : '保存' }}
+          </button>
+        </div>
+      </section>
+    </div>
   </div>
 </template>
 
@@ -389,5 +494,90 @@ onUnmounted(() => {
   color: var(--danger);
   font-size: 14px;
   font-weight: 800;
+}
+
+.menu-item[type='button'] {
+  width: 100%;
+  background: transparent;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(18, 28, 22, 0.45);
+  animation: backdrop-in 0.18s ease both;
+}
+
+.id-modal {
+  width: min(400px, 100%);
+  padding: 22px;
+  border-radius: 22px;
+  background: #ffffff;
+  box-shadow: 0 24px 60px rgba(16, 40, 28, 0.28);
+  animation: modal-in 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.id-modal h2 {
+  margin: 0;
+  font-size: 21px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.id-hint {
+  margin: 6px 0 16px;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.id-field {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.id-field span {
+  color: var(--ink-3);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.id-field .input {
+  width: 100%;
+  letter-spacing: 0.06em;
+}
+
+.id-error {
+  margin: 0 0 12px;
+  color: var(--danger);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.id-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+@keyframes backdrop-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+  }
 }
 </style>

@@ -31,6 +31,8 @@ class User(Base):
 
     id: Mapped[int] = mapped_column(ID_TYPE, primary_key=True, autoincrement=True)
     username: Mapped[str] = mapped_column(String(50), unique=True, index=True, nullable=False)
+    # 真手机号，验证码登录按它找账号；老账号没有也能用（回退按 u+后6位 找）
+    phone: Mapped[str | None] = mapped_column(String(20), unique=True, index=True, nullable=True)
     password: Mapped[str] = mapped_column(String(255), nullable=False)
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     disabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)

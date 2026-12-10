@@ -64,7 +64,7 @@ docs/                答辩稿等，**已加入 .git/info/exclude，不进 git**
 
 | 表 | 关键字段 | 说明 |
 |---|---|---|
-| user | username, password_hash | 密码不可逆哈希 |
+| user | username, password_hash, phone | 密码不可逆哈希；`phone` 是验证码登录的匹配键（可空，老账号没有） |
 | user_profile | user_id, nickname, avatar, bio | 主页资料；**独立成表**，`create_all` 能自动补建 |
 | fitness_project | user_id, project_name, goal, profile_json | 一个项目一套档案与对话记忆 |
 | chat_history | project_id, role, content, created_at | 支持 `before_id` 分页 |
@@ -88,7 +88,7 @@ docs/                答辩稿等，**已加入 .git/info/exclude，不进 git**
 
 统一前缀 `/api`，除登录/注册/验证码外都要 `Authorization: Bearer <token>`。
 
-- 账号：`POST /user/register`、`POST /user/login`（**返回 `data.token` / `user_id` / `username`**）、`GET /captcha`、`POST /user/send-code`（**演示验证码直接放在 `data.code`**）、`POST /user/login-by-code`（手机号不存在则自动注册 `u+后6位`）
+- 账号：`POST /user/register`、`POST /user/login`（**返回 `data.token` / `user_id` / `username`**）、`PUT /user/username`（改 ID：body `username` 必须 10 位纯数字 + `password` 二次校验，重名 400）、`GET /captcha`、`POST /user/send-code`（**演示验证码直接放在 `data.code`**）、`POST /user/login-by-code`（按 `phone` 找账号；老账号没 phone 时回退 `u+后6位` 并把手机号补上；后 6 位撞了加 `_2` 后缀，绝不串号）
 - 主页：`GET|PUT /user/profile`（自己）、`GET /user/{id}/profile`（他人，隐藏训练数据）
 - 项目：`GET /fitness-project/list`、`POST /fitness-project/create`、`GET|PUT|DELETE /fitness-project/{id}`
 - 对话：`POST /chat/send`（SSE 流式）、`GET /chat/history?project_id&limit&before_id`
@@ -126,7 +126,8 @@ docs/                答辩稿等，**已加入 .git/info/exclude，不进 git**
 17. **预约状态不要写库改成 finished**：库里只有 pending / cancelled，过期状态在 `_serialize` 里按时间算出来。写回库里会让「已取消」和「已过期」混在一起，取消规则就判断错了。
 18. **评论只做一层楼中楼**：`post_comment.parent_id` 一律存**根评论 id**，`reply_to_user_id / reply_to_nickname` 单独记「回复的是谁」。子评论再被回复时仍然挂到同一根上（`root_id = parent.parent_id or parent.id`），不要做成无限嵌套——前端只渲染两层，第三层会平铺在第二层里。父评论被删时子评论降级成普通评论，不许一起删掉。
 19. **PostCard 在详情页要传 `:detail-link="false"`**：同一个组件列表和详情页共用，详情页传了 `@open` 空函数，不传这个开关就会出现「查看详情」重复且点了没反应。
-20. **在 `/mnt/c` 上改文件后用 WSL 提交**：Windows 侧写完文件、WSL 里 `git add`，git 通过 9p 读到的是空白内容，**文件大小一样、`git diff --stat` 只显示 `1 insertion(+)`**，看起来成功了其实提交了空文件。正确写法见 `CLAUDE.md` 第四种陷阱：`cp` 到 `/tmp` → `git hash-object -w` → `git update-index --cacheinfo`，提交后 `git show HEAD:文件 | sha1sum` 复核。
+20. **改 ID 不能只改 username**：验证码登录靠 `user.phone` 找账号。允许改 ID 之后，`u+后6位` 这条老规则只对「还没绑 phone 的老账号」生效，且匹配成功要顺手把 phone 写回去；后 6 位撞了必须加后缀新建，否则会登进别人账号（`test_username.py` 有断言）。
+21. **在 `/mnt/c` 上改文件后用 WSL 提交**：Windows 侧写完文件、WSL 里 `git add`，git 通过 9p 读到的是空白内容，**文件大小一样、`git diff --stat` 只显示 `1 insertion(+)`**，看起来成功了其实提交了空文件。正确写法见 `CLAUDE.md` 第四种陷阱：`cp` 到 `/tmp` → `git hash-object -w` → `git update-index --cacheinfo`，提交后 `git show HEAD:文件 | sha1sum` 复核。
 
 ---
 
@@ -157,7 +158,7 @@ docs/                答辩稿等，**已加入 .git/info/exclude，不进 git**
 
 ## 7. 当前进度与下一步
 
-**已完成**：登录注册 + 图形验证码（懒触发风控）、项目 CRUD、SSE 流式对话、两阶段 RAG、结构化周计划、动作库与「怎么做」弹层、打卡、历史分页、LLM 成本统计、GitHub Actions CI、CI 镜像本地运行、底部 Tab + 首页 + 我的 + 协议页 + PWA（P1）；个人主页、发图文动态、动态流、点赞评论、图片上传（P2）；**P3 方案市场：发布 / 下架 / 市场列表 / 详情 / 解锁复制到自己项目，权限统一到 `services/access.py` 的 `assert_owner`**；**P4 关注 + 私信：关注/粉丝列表、主页关注按钮与计数、会话列表、聊天页（历史分页 + 增量拉取 + 标已读）、3 秒轮询、我的页总未读红点**；**P5 平台化：手机号验证码登录（演示码直接显示）、高德附近场馆、公园 POI 过滤、首页宫格化、全站视觉变量统一与 PageHeader**；**P6 预约闭环：`booking` 表 + 3 个接口 + `BookingView` + 详情页预约弹窗，seed 两条演示预约；随后做了验收修补：消息页返回循环、首页与项目列表的新建计划入口、底部 5 Tab 改版 + 首页宫格去重（8 格 → 4 格）、方案市场并入「商城」。118 条测试**；**P7 极简后台（A 档）：`admin_log` 表、`admin_guard.get_admin_user`、`/api/admin/*` 七组接口、`AdminView` 数据看板 + 用户/动态/方案管理，`demo` 是唯一管理员（`is_admin`），非管理员访问 `/admin` 弹回首页；同批补了评论区回复（一层楼中楼 + 「回复 @昵称」）和详情页隐藏重复的「查看详情」。125 条测试**。
+**已完成**：登录注册 + 图形验证码（懒触发风控）、项目 CRUD、SSE 流式对话、两阶段 RAG、结构化周计划、动作库与「怎么做」弹层、打卡、历史分页、LLM 成本统计、GitHub Actions CI、CI 镜像本地运行、底部 Tab + 首页 + 我的 + 协议页 + PWA（P1）；个人主页、发图文动态、动态流、点赞评论、图片上传（P2）；**P3 方案市场：发布 / 下架 / 市场列表 / 详情 / 解锁复制到自己项目，权限统一到 `services/access.py` 的 `assert_owner`**；**P4 关注 + 私信：关注/粉丝列表、主页关注按钮与计数、会话列表、聊天页（历史分页 + 增量拉取 + 标已读）、3 秒轮询、我的页总未读红点**；**P5 平台化：手机号验证码登录（演示码直接显示）、高德附近场馆、公园 POI 过滤、首页宫格化、全站视觉变量统一与 PageHeader**；**P6 预约闭环：`booking` 表 + 3 个接口 + `BookingView` + 详情页预约弹窗，seed 两条演示预约；随后做了验收修补：消息页返回循环、首页与项目列表的新建计划入口、底部 5 Tab 改版 + 首页宫格去重（8 格 → 4 格）、方案市场并入「商城」。118 条测试**；**P7 极简后台（A 档）：`admin_log` 表、`admin_guard.get_admin_user`、`/api/admin/*` 七组接口、`AdminView` 数据看板 + 用户/动态/方案管理，`demo` 是唯一管理员（`is_admin`），非管理员访问 `/admin` 弹回首页；同批补了评论区回复（一层楼中楼 + 「回复 @昵称」）和详情页隐藏重复的「查看详情」。125 条测试**；**验收补丁：`user.phone` 唯一列 + 验证码登录按手机号匹配、我的页可反复改 10 位数字 ID（需密码二次确认、重名 400），130 条测试**。
 
 **当前主线**：用户在做最终验收，发现问题按「一个一个来」的方式逐个修，不批量开工。
 
@@ -167,7 +168,7 @@ docs/                答辩稿等，**已加入 .git/info/exclude，不进 git**
 - 后台 B 档（预约列表、私信条数、模型成本页、搜索分页、评论管理）与 C 档（举报表、操作日志页面）尚未开工，A 档已预留 `admin_log` 与分页参数
 - 预约时间只拦「早于现在」，没有上限（比如不许约 90 天以后）
 
-**已知缺口**：`user` 表没有 `phone` 字段，验证码登录靠 `u+后6位` 反推账号，两个手机号后六位相同会登进同一账号。演示碰不到，真上架必须补一列 `phone VARCHAR(20) UNIQUE`。
+**已知缺口**：`user.phone` 已补，但注册（`POST /user/register`）走的还是用户名+密码，不写 phone；两个手机号后六位相同已不会串号（会新建 `_2` 后缀账号），但这类账号的 ID 不是纯数字，后续要靠改 ID 自己整理。
 
 **已确认的产品决策（别自己改回去）**
 

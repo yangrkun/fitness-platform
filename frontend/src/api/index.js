@@ -187,6 +187,10 @@ export function getUserProfile(userId) {
   return http.get(`/user/${userId}/profile`).then((res) => res.data.data)
 }
 
+export function updateUsername(username, password) {
+  return http.put('/user/username', { username, password }).then((res) => res.data.data)
+}
+
 /* ---------------- 关注 ---------------- */
 
 export function followUser(userId) {
