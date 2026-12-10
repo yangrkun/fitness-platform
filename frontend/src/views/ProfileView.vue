@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 
+import PageHeader from '../components/PageHeader.vue'
 import UserAvatar from '../components/UserAvatar.vue'
 import {
   getCurrentPlan,
@@ -113,12 +114,7 @@ onUnmounted(() => {
 
 <template>
   <div class="profile-page">
-    <header class="profile-top">
-      <div class="container">
-        <p class="eyebrow">ME</p>
-        <h1>我的</h1>
-      </div>
-    </header>
+    <PageHeader title="我的" eyebrow="ME" />
 
     <main class="container">
       <section class="id-card-wrap">
@@ -223,11 +219,11 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 14px;
-  padding: 18px;
+  padding: 16px;
   border: 1px solid var(--line);
-  border-radius: 22px;
+  border-radius: var(--radius-card);
   background: #ffffff;
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--shadow-card);
   color: inherit;
   transition:
     border-color 0.18s ease,
@@ -279,9 +275,9 @@ onUnmounted(() => {
 }
 
 .stat {
-  padding: 15px 12px;
+  padding: 14px 12px;
   border: 1px solid var(--line);
-  border-radius: 18px;
+  border-radius: var(--radius-card);
   background: rgba(255, 255, 255, 0.72);
   text-align: center;
 }
@@ -304,7 +300,7 @@ onUnmounted(() => {
   margin-top: 12px;
   overflow: hidden;
   border: 1px solid var(--line);
-  border-radius: 18px;
+  border-radius: var(--radius-card);
   background: #ffffff;
 }
 

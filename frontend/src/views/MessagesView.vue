@@ -2,6 +2,7 @@
 import { onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
+import PageHeader from '../components/PageHeader.vue'
 import UserAvatar from '../components/UserAvatar.vue'
 import { getMessageConversations } from '../api'
 import { useToast } from '../composables/useToast'
@@ -77,17 +78,7 @@ onUnmounted(() => {
 
 <template>
   <div class="messages-page">
-    <header class="messages-top">
-      <div class="container messages-head">
-        <button class="icon-btn" type="button" aria-label="返回" @click="back">
-          <svg width="18" height="18" viewBox="0 0 20 20" fill="none">
-            <path d="M12 4 6 10l6 6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
-        </button>
-        <h1>消息</h1>
-        <span class="spacer" />
-      </div>
-    </header>
+    <PageHeader title="消息" back @back="back" />
 
     <main class="container messages-main">
       <div v-if="loading" class="skeleton-list">
@@ -174,7 +165,7 @@ onUnmounted(() => {
 .conversation-skeleton {
   height: 72px;
   border: 1px solid var(--line);
-  border-radius: 18px;
+  border-radius: var(--radius-card);
 }
 
 .conversation-list {
@@ -187,12 +178,12 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 12px 14px;
+  padding: 14px 16px;
   border: 1px solid var(--line);
-  border-radius: 18px;
+  border-radius: var(--radius-card);
   background: #ffffff;
   color: inherit;
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--shadow-card);
   text-decoration: none;
   transition: transform 0.18s ease, box-shadow 0.18s ease;
 }

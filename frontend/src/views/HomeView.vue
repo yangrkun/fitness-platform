@@ -1,8 +1,13 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
-import { addCheckin, getCurrentPlan, listProjects, removeCheckin } from '../api'
+import {
+  getCurrentPlan,
+  getMyProfile,
+  getUnreadCount,
+  listProjects
+} from '../api'
 import { useToast } from '../composables/useToast'
 import { useAuthStore } from '../stores/auth'
 
@@ -18,7 +23,8 @@ const loading = ref(true)
 const plan = ref(null)
 const planLoading = ref(true)
 const activeProjectId = ref(null)
-const pendingIds = ref(new Set())
+const profile = ref(null)
+const unreadCount = ref(0)
 
 function localDateOnly(date = new Date()) {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate())
@@ -44,12 +50,12 @@ const weekStart = formatDateOnly(getMonday(today))
 const todayIndex = (today.getDay() + 6) % 7
 
 const username = computed(() => auth.username || '训练者')
-const userInitial = computed(() => username.value.slice(0, 1).toUpperCase())
+const displayName = computed(() => profile.value?.nickname || username.value)
+const userInitial = computed(() => displayName.value.slice(0, 1).toUpperCase())
 const greeting = computed(() => {
   const hour = new Date().getHours()
-  if (hour < 6) return '夜深了'
   if (hour < 12) return '早上好'
-  if (hour < 18) return '下午好'
+  if (hour < 18) return '中午好'
   return '晚上好'
 })
 const todayLabel = computed(
@@ -68,30 +74,55 @@ const todayStats = computed(() => {
   const completed = items.filter((item) => item.completed).length
   return { completed, total: items.length, percent: items.length ? Math.round((completed / items.length) * 100) : 0 }
 })
-const weekProgress = computed(() => {
-  if (!plan.value) return { completed: 0, total: 0, percent: 0 }
-  const items = plan.value.days.filter((day) => !day.is_rest).flatMap((day) => day.items)
-  const completed = items.filter((item) => item.completed).length
-  return {
-    completed,
-    total: items.length,
-    percent: items.length ? Math.round((completed / items.length) * 100) : 0
-  }
-})
-const todayTitle = computed(() => {
+const todaySummary = computed(() => {
+  if (loading.value) return '正在加载今日安排…'
+  if (!projects.value.length) return '先建一个训练项目'
   if (!plan.value) return '本周还没有训练计划'
   if (!todayDay.value) return '今天没有安排'
-  if (todayDay.value.is_rest) return '今天是休息日'
-  return todayDay.value.focus || '今天训练'
+  if (todayDay.value.is_rest) return '休息日'
+  return `${todayDay.value.focus || '训练'} · 已完成 ${todayStats.value.completed}/${todayStats.value.total}`
 })
+
 const coachLink = computed(() => {
   if (!activeProject.value) return { name: 'projects' }
   return { name: 'chat', params: { projectId: activeProject.value.id } }
 })
-const planLink = computed(() => {
-  if (!activeProject.value) return { name: 'projects' }
-  return { name: 'plan', params: { projectId: activeProject.value.id }, query: { week_start: weekStart } }
-})
+
+const gridItems = computed(() => [
+  { key: 'today', label: '今日训练', icon: '🏋️', to: coachLink.value },
+  { key: 'my-plans', label: '我的方案', icon: '📋', to: { name: 'coach' } },
+  { key: 'market', label: '方案市场', icon: '🛍️', to: { name: 'coach' } },
+  { key: 'places', label: '附近场馆', icon: '📍', to: { name: 'places' } },
+  { key: 'community', label: '社区', icon: '💬', to: { name: 'community' } },
+  {
+    key: 'messages',
+    label: '消息',
+    icon: '✉️',
+    to: { name: 'messages' },
+    badge: unreadCount.value
+  },
+  { key: 'booking', label: '我的预约', icon: '📅', disabled: true },
+  { key: 'me', label: '我的', icon: '👤', to: { name: 'profile' } }
+])
+
+async function loadUnread() {
+  try {
+    const data = await getUnreadCount()
+    unreadCount.value = data.unread_count
+  } catch {
+    // 角标失败不影响首页
+  }
+}
+
+function handleVisibility() {
+  if (document.visibilityState === 'visible') {
+    loadUnread()
+  }
+}
+
+function openBooking() {
+  toast.success('演示环境，预约功能即将上线')
+}
 
 async function loadPlan(project) {
   if (!project) {
@@ -112,7 +143,12 @@ async function loadPlan(project) {
 async function load() {
   loading.value = true
   try {
-    projects.value = await listProjects()
+    const [projectList, me] = await Promise.all([
+      listProjects(),
+      getMyProfile().catch(() => null)
+    ])
+    projects.value = projectList
+    profile.value = me
     const stored = Number(localStorage.getItem(LAST_PROJECT_KEY))
     const matched = projects.value.find((project) => project.id === stored)
     const chosen = matched || projects.value[0] || null
@@ -128,28 +164,20 @@ async function load() {
   }
 }
 
-async function toggleItem(item) {
-  if (!plan.value || pendingIds.value.has(item.id)) return
-  const wasCompleted = Boolean(item.completed)
-  item.completed = !wasCompleted
-  pendingIds.value.add(item.id)
-  try {
-    const data = wasCompleted ? await removeCheckin(item.id) : await addCheckin(item.id)
-    if (typeof data?.completed === 'boolean') item.completed = data.completed
-  } catch (error) {
-    item.completed = wasCompleted
-    toast.error(error.message || '打卡失败，请稍后重试')
-  } finally {
-    pendingIds.value.delete(item.id)
-  }
-}
-
 function openProject(project) {
   localStorage.setItem(LAST_PROJECT_KEY, String(project.id))
   router.push({ name: 'chat', params: { projectId: project.id } })
 }
 
-onMounted(load)
+onMounted(() => {
+  load()
+  loadUnread()
+  document.addEventListener('visibilitychange', handleVisibility)
+})
+
+onUnmounted(() => {
+  document.removeEventListener('visibilitychange', handleVisibility)
+})
 </script>
 
 <template>
@@ -165,101 +193,32 @@ onMounted(load)
     </header>
 
     <main class="container">
-      <section class="hello">
-        <p class="eyebrow">{{ todayLabel }}</p>
-        <h1>{{ greeting }}，{{ username }}</h1>
-      </section>
-
-      <section v-if="loading" class="card today-card">
-        <div class="skeleton line w40" />
-        <div class="skeleton line" />
-        <div class="skeleton line w70" />
-      </section>
-
-      <section v-else-if="!projects.length" class="card empty-card">
-        <p class="eyebrow">START HERE</p>
-        <h2>先建一个训练项目</h2>
-        <p>项目决定 AI 教练要了解的目标与身体情况，建好之后今天该练什么就会出现在这里。</p>
-        <button class="btn btn-primary" type="button" @click="router.push({ name: 'projects' })">
-          去创建项目
+      <section class="welcome-card">
+        <div class="welcome-copy">
+          <p class="welcome-date">{{ todayLabel }}</p>
+          <h1>{{ greeting }}，{{ displayName }}</h1>
+          <p class="welcome-today">今天：{{ todaySummary }}</p>
+        </div>
+        <button class="welcome-start" type="button" @click="router.push(coachLink)">
+          开始
         </button>
       </section>
 
-      <section v-else class="card today-card">
-        <div class="today-head">
-          <div>
-            <p class="eyebrow">今日训练</p>
-            <h2>{{ todayTitle }}</h2>
-            <p class="today-sub">{{ activeProject?.project_name }}</p>
-          </div>
-          <router-link :to="planLink" class="today-more">完整计划</router-link>
-        </div>
-
-        <div v-if="planLoading" class="today-loading">
-          <div class="skeleton line" />
-          <div class="skeleton line w70" />
-        </div>
-
-        <template v-else-if="todayDay && !todayDay.is_rest">
-          <div class="today-bar">
-            <div class="bar-head">
-              <strong>完成 {{ todayStats.completed }}/{{ todayStats.total }}</strong>
-              <span>{{ todayStats.percent }}%</span>
-            </div>
-            <div class="bar"><i :style="{ width: `${todayStats.percent}%` }" /></div>
-            <p class="bar-week">本周 {{ weekProgress.completed }}/{{ weekProgress.total }} · {{ weekProgress.percent }}%</p>
-          </div>
-
-          <ul class="today-list">
-            <li
-              v-for="item in todayItems"
-              :key="item.id"
-              :class="['today-item', { done: item.completed }]"
-            >
-              <input
-                type="checkbox"
-                :checked="item.completed"
-                :disabled="pendingIds.has(item.id)"
-                :aria-label="`${item.exercise} 打卡`"
-                @change="toggleItem(item)"
-              />
-              <div>
-                <strong>{{ item.exercise }}</strong>
-                <span>{{ item.sets }} 组 × {{ item.reps }}</span>
-              </div>
-            </li>
-          </ul>
+      <section class="entry-grid">
+        <template v-for="item in gridItems" :key="item.key">
+          <router-link v-if="item.to" :to="item.to" class="entry-item">
+            <span class="entry-icon">{{ item.icon }}</span>
+            <span class="entry-label">{{ item.label }}</span>
+            <span v-if="item.badge > 0" class="entry-badge">
+              {{ item.badge > 99 ? '99+' : item.badge }}
+            </span>
+          </router-link>
+          <button v-else class="entry-item disabled" type="button" @click="openBooking">
+            <span class="entry-icon">{{ item.icon }}</span>
+            <span class="entry-label">{{ item.label }}</span>
+            <span class="entry-soon">即将上线</span>
+          </button>
         </template>
-
-        <p v-else-if="todayDay?.is_rest" class="today-rest">休息日。恢复也是训练的一部分。</p>
-        <div v-else class="today-none">
-          <p>本周还没有生成计划，先和教练聊几句，再生成一周安排。</p>
-          <router-link :to="coachLink" class="btn btn-primary btn-sm">去找教练</router-link>
-        </div>
-      </section>
-
-      <section class="quick">
-        <router-link :to="coachLink" class="quick-item">
-          <span class="quick-ic">AI</span>
-          <span>
-            <strong>AI 教练</strong>
-            <em>问问练什么、怎么吃</em>
-          </span>
-        </router-link>
-        <router-link :to="planLink" class="quick-item">
-          <span class="quick-ic">PL</span>
-          <span>
-            <strong>训练计划</strong>
-            <em>一周安排与打卡</em>
-          </span>
-        </router-link>
-        <router-link :to="{ name: 'community' }" class="quick-item">
-          <span class="quick-ic">CM</span>
-          <span>
-            <strong>社区</strong>
-            <em>看别人怎么练</em>
-          </span>
-        </router-link>
       </section>
 
       <section v-if="projects.length" class="projects">
@@ -530,6 +489,127 @@ onMounted(load)
   font-size: 11.5px;
   font-style: normal;
   line-height: 1.5;
+}
+
+.welcome-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 22px;
+  border-radius: 24px;
+  background: linear-gradient(135deg, var(--brand), var(--brand-deep));
+  color: #ffffff;
+  box-shadow: 0 18px 40px rgba(12, 61, 42, 0.22);
+}
+
+.welcome-copy {
+  min-width: 0;
+}
+
+.welcome-date {
+  margin: 0 0 6px;
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.welcome-copy h1 {
+  margin: 0;
+  font-size: clamp(20px, 4.5vw, 26px);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+
+.welcome-today {
+  margin: 8px 0 0;
+  color: rgba(255, 255, 255, 0.82);
+  font-size: 12.5px;
+}
+
+.welcome-start {
+  flex-shrink: 0;
+  padding: 10px 20px;
+  border: none;
+  border-radius: 999px;
+  background: var(--lime);
+  color: var(--brand-deep);
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.entry-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.entry-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 14px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: #ffffff;
+  box-shadow: var(--shadow-card);
+  color: var(--color-text);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.entry-item.disabled {
+  opacity: 0.62;
+}
+
+.entry-icon {
+  font-size: 23px;
+  line-height: 1;
+}
+
+.entry-label {
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.entry-badge {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  display: grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--danger);
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.entry-soon {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: #eef1ec;
+  color: var(--muted);
+  font-size: 8.5px;
+  font-weight: 700;
+}
+
+@media (max-width: 375px) {
+  .entry-label {
+    font-size: 11px;
+  }
 }
 
 .projects {

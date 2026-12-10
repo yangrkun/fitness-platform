@@ -38,6 +38,18 @@ const routes = [
     meta: { requiresAuth: true }
   },
   {
+    path: '/places',
+    name: 'places',
+    component: () => import('../views/PlacesView.vue'),
+    meta: { requiresAuth: true }
+  },
+  {
+    path: '/places/:id',
+    name: 'placeDetail',
+    component: () => import('../views/PlaceDetailView.vue'),
+    meta: { requiresAuth: true }
+  },
+  {
     path: '/community',
     name: 'community',
     component: () => import('../views/CommunityView.vue'),

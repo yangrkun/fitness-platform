@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
 import ConfirmDialog from '../components/ConfirmDialog.vue'
+import PageHeader from '../components/PageHeader.vue'
 import PostCard from '../components/PostCard.vue'
 import PostComposer from '../components/PostComposer.vue'
 import UserAvatar from '../components/UserAvatar.vue'
@@ -119,18 +120,14 @@ onMounted(load)
 
 <template>
   <div class="community-page">
-    <header class="community-top">
-      <div class="container community-head">
-        <div>
-          <p class="eyebrow">COMMUNITY</p>
-          <h1>社区</h1>
-        </div>
+    <PageHeader title="社区" eyebrow="COMMUNITY">
+      <template #actions>
         <button class="btn btn-primary btn-sm" type="button" @click="composerOpen = true">
           <span class="plus">+</span>
           发动态
         </button>
-      </div>
-    </header>
+      </template>
+    </PageHeader>
 
     <main class="container community-main">
       <button class="compose-entry" type="button" @click="composerOpen = true">
@@ -231,9 +228,9 @@ onMounted(load)
   width: 100%;
   padding: 12px 14px;
   border: 1px solid var(--line);
-  border-radius: 18px;
+  border-radius: var(--radius-card);
   background: #ffffff;
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--shadow-card);
   text-align: left;
 }
 

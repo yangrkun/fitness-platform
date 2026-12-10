@@ -378,3 +378,19 @@ class DirectMessage(Base):
     create_time: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.now, nullable=False
     )
+
+
+class SmsCode(Base):
+    """演示用短信验证码，不接真实短信，验证码直接返回给前端。"""
+
+    __tablename__ = "sms_code"
+    __table_args__ = (Index("idx_sms_code_phone_id", "phone", "id"),)
+
+    id: Mapped[int] = mapped_column(ID_TYPE, primary_key=True, autoincrement=True)
+    phone: Mapped[str] = mapped_column(String(20), nullable=False)
+    code: Mapped[str] = mapped_column(String(6), nullable=False)
+    expire_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    used: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    create_time: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.now, nullable=False
+    )

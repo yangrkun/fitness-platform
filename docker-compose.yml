@@ -62,6 +62,8 @@ services:
       context: ./frontend
       args:
         VITE_API_BASE_URL: /api
+        VITE_AMAP_KEY: "${VITE_AMAP_KEY:-}"
+        VITE_AMAP_SECURITY: "${VITE_AMAP_SECURITY:-}"
     container_name: fitness-frontend
     restart: unless-stopped
     ports:

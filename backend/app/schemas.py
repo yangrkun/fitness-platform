@@ -45,6 +45,15 @@ class LoginRequest(BaseModel):
         return value
 
 
+class PhoneRequest(BaseModel):
+    phone: str = Field(default="", max_length=20)
+
+
+class CodeLoginRequest(BaseModel):
+    phone: str = Field(default="", max_length=20)
+    code: str = Field(default="", max_length=6)
+
+
 class ProjectPayload(BaseModel):
     project_name: str = Field(..., max_length=100)
     goal: str = Field(..., max_length=100)

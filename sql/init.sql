@@ -230,3 +230,15 @@ CREATE TABLE IF NOT EXISTS `direct_message` (
   CONSTRAINT `fk_direct_message_to`
     FOREIGN KEY (`to_user_id`) REFERENCES `user` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='用户私信';
+
+-- 15. 短信验证码（演示用，不接真实短信）
+CREATE TABLE IF NOT EXISTS `sms_code` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT COMMENT '验证码ID',
+  `phone` VARCHAR(20) NOT NULL COMMENT '手机号',
+  `code` VARCHAR(6) NOT NULL COMMENT '6 位验证码',
+  `expire_at` DATETIME NOT NULL COMMENT '过期时间',
+  `used` TINYINT(1) NOT NULL DEFAULT 0 COMMENT '是否已使用',
+  `create_time` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  PRIMARY KEY (`id`),
+  KEY `idx_sms_code_phone_id` (`phone`, `id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='短信验证码';

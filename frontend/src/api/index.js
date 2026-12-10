@@ -12,6 +12,14 @@ export function login(payload) {
   return http.post('/user/login', payload).then((res) => res.data.data)
 }
 
+export function sendSmsCode(phone) {
+  return http.post('/user/send-code', { phone }).then((res) => res.data.data)
+}
+
+export function loginByCode(payload) {
+  return http.post('/user/login-by-code', payload).then((res) => res.data.data)
+}
+
 export function listProjects() {
   return http.get('/fitness-project/list').then((res) => res.data.data)
 }

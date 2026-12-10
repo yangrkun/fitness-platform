@@ -1,3 +1,7 @@
+import re
+import secrets
+from datetime import datetime, timedelta
+
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -5,9 +9,15 @@ from sqlalchemy.orm import Session
 from ..database import get_db
 from ..deps import get_current_user
 from ..errors import AppError
-from ..models import User
+from ..models import SmsCode, User
 from ..response import ok
-from ..schemas import LoginRequest, ProfileUpdateRequest, RegisterRequest
+from ..schemas import (
+    CodeLoginRequest,
+    LoginRequest,
+    PhoneRequest,
+    ProfileUpdateRequest,
+    RegisterRequest,
+)
 from ..security import create_access_token, hash_password, verify_password
 from ..services import captcha as captcha_service
 from ..services import profile_service
@@ -15,6 +25,7 @@ from ..services import profile_service
 router = APIRouter(prefix="/api/user", tags=["用户"])
 
 _CAPTCHA_INVALID = "验证码不正确或已过期，请点击图片刷新"
+_PHONE_RE = re.compile(r"^1\d{10}$")
 
 
 def _client_ip(request: Request) -> str | None:
@@ -66,6 +77,83 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
     token = create_access_token(user.id, user.username)
     return ok(
         {"token": token, "user_id": user.id, "username": user.username}, "登录成功"
+    )
+
+
+@router.post("/send-code", summary="发送演示验证码")
+def send_code(payload: PhoneRequest, db: Session = Depends(get_db)):
+    phone = payload.phone.strip()
+    if not _PHONE_RE.match(phone):
+        raise AppError(400, "手机号格式不正确")
+
+    now = datetime.now()
+    recent = (
+        db.query(SmsCode.id)
+        .filter(
+            SmsCode.phone == phone,
+            SmsCode.create_time > now - timedelta(seconds=60),
+        )
+        .first()
+    )
+    if recent:
+        raise AppError(429, "发送太频繁，请稍后再试")
+
+    code = f"{secrets.randbelow(1000000):06d}"
+    db.add(
+        SmsCode(
+            phone=phone,
+            code=code,
+            expire_at=now + timedelta(minutes=5),
+            used=False,
+            create_time=now,
+        )
+    )
+    db.commit()
+    return ok(
+        {"code": code, "tip": "演示环境，验证码直接显示"},
+        "发送成功",
+    )
+
+
+@router.post("/login-by-code", summary="验证码登录")
+def login_by_code(payload: CodeLoginRequest, db: Session = Depends(get_db)):
+    phone = payload.phone.strip()
+    if not _PHONE_RE.match(phone):
+        raise AppError(400, "手机号格式不正确")
+
+    record = (
+        db.query(SmsCode)
+        .filter(SmsCode.phone == phone)
+        .order_by(SmsCode.id.desc())
+        .first()
+    )
+    if record is None:
+        raise AppError(400, "验证码不正确")
+    if record.used:
+        raise AppError(400, "验证码已失效")
+    if record.expire_at < datetime.now():
+        raise AppError(400, "验证码已过期")
+    if record.code != payload.code.strip():
+        raise AppError(400, "验证码不正确")
+
+    username = f"u{phone[-6:]}"
+    user = db.query(User).filter(User.username == username).first()
+    if user is None:
+        user = User(
+            username=username,
+            password=hash_password(secrets.token_urlsafe(24)),
+        )
+        db.add(user)
+        db.flush()
+        profile_service.ensure_profile(db, user)
+
+    record.used = True
+    db.commit()
+
+    token = create_access_token(user.id, user.username)
+    return ok(
+        {"token": token, "user_id": user.id, "username": user.username},
+        "登录成功",
     )
 
 
