@@ -114,6 +114,7 @@ def build_profile(db: Session, user: User, viewer: User) -> dict:
 
     # 训练数据属于私人信息，只在本人主页出现。
     if is_me:
+        payload["is_admin"] = bool(user.is_admin)
         payload["project_count"] = (
             db.query(func.count(FitnessProject.id))
             .filter(FitnessProject.user_id == user.id)

@@ -14,6 +14,8 @@ CREATE TABLE IF NOT EXISTS `user` (
   `id` BIGINT NOT NULL AUTO_INCREMENT COMMENT '用户ID',
   `username` VARCHAR(50) NOT NULL COMMENT '用户名',
   `password` VARCHAR(255) NOT NULL COMMENT 'bcrypt 密码哈希',
+  `is_admin` TINYINT(1) NOT NULL DEFAULT 0 COMMENT '是否管理员',
+  `disabled` TINYINT(1) NOT NULL DEFAULT 0 COMMENT '是否禁用',
   `create_time` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_user_username` (`username`)
@@ -261,3 +263,15 @@ CREATE TABLE IF NOT EXISTS `booking` (
   CONSTRAINT `fk_booking_user`
     FOREIGN KEY (`user_id`) REFERENCES `user` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='场馆预约';
+
+-- 17. 后台写操作日志（只在数据库留痕，不做展示）
+CREATE TABLE IF NOT EXISTS `admin_log` (
+  `id` INT AUTO_INCREMENT PRIMARY KEY,
+  `admin_id` INT NOT NULL COMMENT '操作管理员ID',
+  `action` VARCHAR(40) NOT NULL COMMENT '动作：disable_user/enable_user/delete_post/unpublish_plan',
+  `target_type` VARCHAR(30) NOT NULL COMMENT '目标类型：user/post/plan',
+  `target_id` INT NOT NULL COMMENT '目标ID',
+  `detail` VARCHAR(255) DEFAULT '' COMMENT '补充说明',
+  `create_time` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '操作时间',
+  INDEX `idx_admin_log_create_time` (`create_time`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='后台写操作日志';

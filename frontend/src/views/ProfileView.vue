@@ -56,6 +56,7 @@ async function load() {
     ])
     projects.value = projectList
     profile.value = me
+    if (me) auth.setAdmin(Boolean(me.is_admin))
     // 只统计「当前项目」，与首页今日卡片保持一致，避免两个页面报出不同的本周数字。
     const stored = Number(localStorage.getItem(LAST_PROJECT_KEY))
     const active = projects.value.find((project) => project.id === stored) || projects.value[0] || null
@@ -144,6 +145,10 @@ onUnmounted(() => {
       </section>
 
       <section class="menu">
+        <router-link v-if="profile?.is_admin" :to="{ name: 'admin' }" class="menu-item">
+          <span>管理后台</span>
+          <span class="arrow">›</span>
+        </router-link>
         <router-link :to="profileLink" class="menu-item">
           <span>我的主页</span>
           <span class="arrow">›</span>

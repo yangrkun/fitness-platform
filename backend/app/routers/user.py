@@ -73,6 +73,9 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
             raise AppError(428, f"已连续失败 {count} 次，请输入验证码后再试")
         raise AppError(400, "用户名或密码错误")
 
+    if user.disabled:
+        raise AppError(403, "账号已被禁用")
+
     captcha_service.reset_login_failure(payload.username, ip)
     token = create_access_token(user.id, user.username)
     return ok(
@@ -146,6 +149,9 @@ def login_by_code(payload: CodeLoginRequest, db: Session = Depends(get_db)):
         db.add(user)
         db.flush()
         profile_service.ensure_profile(db, user)
+
+    if user.disabled:
+        raise AppError(403, "账号已被禁用")
 
     record.used = True
     db.commit()

@@ -32,6 +32,8 @@ class User(Base):
     id: Mapped[int] = mapped_column(ID_TYPE, primary_key=True, autoincrement=True)
     username: Mapped[str] = mapped_column(String(50), unique=True, index=True, nullable=False)
     password: Mapped[str] = mapped_column(String(255), nullable=False)
+    is_admin: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    disabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     create_time: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, nullable=False)
 
     projects: Mapped[list["FitnessProject"]] = relationship(
@@ -400,6 +402,23 @@ class Booking(Base):
     booking_time: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     status: Mapped[str] = mapped_column(String(16), default="pending", nullable=False)
     remark: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    create_time: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.now, nullable=False
+    )
+
+
+class AdminLog(Base):
+    """后台写操作日志，只在数据库留痕，不做展示。"""
+
+    __tablename__ = "admin_log"
+    __table_args__ = (Index("idx_admin_log_create_time", "create_time"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    admin_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    action: Mapped[str] = mapped_column(String(40), nullable=False)
+    target_type: Mapped[str] = mapped_column(String(30), nullable=False)
+    target_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    detail: Mapped[str] = mapped_column(String(255), default="", nullable=False)
     create_time: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.now, nullable=False
     )

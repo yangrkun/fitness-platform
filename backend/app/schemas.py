@@ -171,6 +171,10 @@ class MessageSendRequest(BaseModel):
     content: str = Field(default="")
 
 
+class UserDisableRequest(BaseModel):
+    disabled: bool
+
+
 class BookingCreateRequest(BaseModel):
     """预约请求。场馆信息由前端从高德带来，后端原样冗余保存。"""
 

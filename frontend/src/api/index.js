@@ -244,3 +244,43 @@ export function cancelBooking(bookingId) {
     .post(`/booking/${bookingId}/cancel`)
     .then((res) => res.data.data)
 }
+
+/* ---------------- 管理后台 ---------------- */
+
+export function getAdminStats() {
+  return http.get('/admin/stats').then((res) => res.data.data)
+}
+
+export function getAdminUsers({ keyword = '', page = 1, pageSize = 20 } = {}) {
+  return http
+    .get('/admin/users', { params: { keyword, page, page_size: pageSize } })
+    .then((res) => res.data.data)
+}
+
+export function setAdminUserDisabled(userId, disabled) {
+  return http
+    .post(`/admin/users/${userId}/disable`, { disabled })
+    .then((res) => res.data.data)
+}
+
+export function getAdminPosts({ page = 1, pageSize = 10 } = {}) {
+  return http
+    .get('/admin/posts', { params: { page, page_size: pageSize } })
+    .then((res) => res.data.data)
+}
+
+export function deleteAdminPost(postId) {
+  return http.delete(`/admin/posts/${postId}`).then((res) => res.data.data)
+}
+
+export function getAdminPlans({ page = 1, pageSize = 10 } = {}) {
+  return http
+    .get('/admin/plans', { params: { page, page_size: pageSize } })
+    .then((res) => res.data.data)
+}
+
+export function unpublishAdminPlan(planId) {
+  return http
+    .post(`/admin/plans/${planId}/unpublish`)
+    .then((res) => res.data.data)
+}

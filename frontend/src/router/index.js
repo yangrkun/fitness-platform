@@ -1,5 +1,8 @@
 import { createRouter, createWebHistory } from 'vue-router'
 
+import { getMyProfile } from '../api'
+import { useAuthStore } from '../stores/auth'
+
 const routes = [
   {
     path: '/',
@@ -80,6 +83,12 @@ const routes = [
     meta: { requiresAuth: true }
   },
   {
+    path: '/admin',
+    name: 'admin',
+    component: () => import('../views/AdminView.vue'),
+    meta: { requiresAuth: true, admin: true }
+  },
+  {
     path: '/legal/:doc(privacy|terms)',
     name: 'legal',
     component: () => import('../views/LegalView.vue')
@@ -118,7 +127,7 @@ const router = createRouter({
   scrollBehavior: () => ({ top: 0 })
 })
 
-router.beforeEach((to) => {
+router.beforeEach(async (to) => {
   const token = localStorage.getItem('fitness_token')
 
   if (to.meta.requiresAuth && !token) {
@@ -127,6 +136,22 @@ router.beforeEach((to) => {
 
   if ((to.name === 'login' || to.name === 'register') && token) {
     return { name: 'home' }
+  }
+
+  if (to.meta.admin) {
+    const auth = useAuthStore()
+    // 只查一次：ProfileView 或本守卫拿到 is_admin 后会缓存到 store
+    if (!auth.adminChecked) {
+      try {
+        const profile = await getMyProfile()
+        auth.setAdmin(Boolean(profile?.is_admin))
+      } catch {
+        return { name: 'home' }
+      }
+    }
+    if (!auth.isAdmin) {
+      return { name: 'home' }
+    }
   }
 
   return true

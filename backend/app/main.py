@@ -16,6 +16,7 @@ from .database import Base, engine
 from .errors import AppError
 from .response import ok
 from .routers import (
+    admin,
     booking,
     captcha,
     chat,
@@ -212,6 +213,7 @@ app.include_router(llm.router)
 app.include_router(post.router)
 app.include_router(social.router)
 app.include_router(booking.router)
+app.include_router(admin.router)
 app.include_router(upload.router)
 
 # 动态配图落在本地磁盘，Docker 里由 compose 挂 volume 持久化。

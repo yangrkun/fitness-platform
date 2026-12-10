@@ -14,7 +14,7 @@ const showTab = computed(() => Boolean(route.meta.tab) && auth.isLoggedIn)
 </script>
 
 <template>
-  <div :class="['app-shell', { 'with-tab': showTab }]">
+  <div :class="['app-shell', { 'with-tab': showTab, 'admin-shell': route.meta.admin }]">
     <router-view v-slot="{ Component }">
       <transition name="page" mode="out-in">
         <component :is="Component" />
@@ -48,6 +48,13 @@ const showTab = computed(() => Boolean(route.meta.tab) && auth.isLoggedIn)
 
 /* 桌面端：整站收进一台“手机”里，宽度固定 430px、居中、带一圈边框和投影。
    手机端（<480px）不加任何限制，照旧铺满屏幕。 */
+/* 后台是桌面布局，不能套 430px 手机画框 */
+.app-shell.admin-shell {
+  max-width: none;
+  box-shadow: none;
+  background: #ffffff;
+}
+
 @media (min-width: 480px) {
   .app-shell {
     min-height: 100vh;
