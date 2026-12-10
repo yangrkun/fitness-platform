@@ -59,9 +59,14 @@ function handleVisibility() {
   }
 }
 
-function back() {
-  if (window.history.length > 1) router.back()
-  else router.replace({ name: 'profile' })
+function goBack(fallback) {
+  // Vue Router 4 会在 history.state 里记录 back，有值说明有上一页
+  if (window.history.state && window.history.state.back) {
+    router.back()
+  } else {
+    // 直接打开消息列表时用 replace，避免再堆一条历史
+    router.replace(fallback)
+  }
 }
 
 onMounted(() => {
@@ -78,7 +83,7 @@ onUnmounted(() => {
 
 <template>
   <div class="messages-page">
-    <PageHeader title="消息" back @back="back" />
+    <PageHeader title="消息" back @back="goBack('/me')" />
 
     <main class="container messages-main">
       <div v-if="loading" class="skeleton-list">

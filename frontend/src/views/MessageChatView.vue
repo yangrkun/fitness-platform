@@ -191,8 +191,14 @@ function onComposeKeydown(event) {
   }
 }
 
-function back() {
-  router.push({ name: 'messages' })
+function goBack(fallback) {
+  // Vue Router 4 会在 history.state 里记录 back，有值说明有上一页
+  if (window.history.state && window.history.state.back) {
+    router.back()
+  } else {
+    // 直接打开聊天页时用 replace，避免再堆一条历史
+    router.replace(fallback)
+  }
 }
 
 async function start() {
@@ -221,7 +227,7 @@ watch(partnerId, () => {
   <div class="message-chat-page">
     <header class="chat-top">
       <div class="container chat-head">
-        <button class="icon-btn" type="button" aria-label="返回消息列表" @click="back">
+        <button class="icon-btn" type="button" aria-label="返回消息列表" @click="goBack('/messages')">
           <svg width="18" height="18" viewBox="0 0 20 20" fill="none">
             <path d="M12 4 6 10l6 6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
           </svg>
