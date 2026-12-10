@@ -61,6 +61,8 @@ def serialize_comment(comment: PostComment, viewer_id: int, post_owner_id: int) 
         "author": _author(comment.user),
         "can_delete": comment.user_id == viewer_id or post_owner_id == viewer_id,
         "create_time": fmt_dt(comment.create_time),
+        "parent_id": comment.parent_id or 0,
+        "reply_to_nickname": comment.reply_to_nickname or "",
     }
 
 
@@ -197,9 +199,34 @@ def list_comments(
     }
 
 
-def create_comment(db: Session, user: User, post_id: int, content: str) -> dict:
+def create_comment(
+    db: Session, user: User, post_id: int, content: str, parent_id: int = 0
+) -> dict:
     post = get_post(db, post_id)
-    comment = PostComment(post_id=post_id, user_id=user.id, content=content)
+
+    root_id = 0
+    reply_to_user_id = 0
+    reply_to_nickname = ""
+    if parent_id:
+        parent = db.get(PostComment, parent_id)
+        if not parent or parent.post_id != post_id:
+            raise AppError(404, "被回复的评论不存在")
+        # 只做一层楼中楼：回复「回复」时，归属仍挂到根评论上，
+        # 但 record 真正被回复的人，前端才能显示「回复 @某某」。
+        root_id = parent.parent_id or parent.id
+        reply_to_user_id = parent.user_id
+        replied = parent.user
+        if replied is not None:
+            reply_to_nickname = (replied.profile.nickname if replied.profile else "") or replied.username
+
+    comment = PostComment(
+        post_id=post_id,
+        user_id=user.id,
+        content=content,
+        parent_id=root_id,
+        reply_to_user_id=reply_to_user_id,
+        reply_to_nickname=reply_to_nickname,
+    )
     db.add(comment)
     db.flush()
     post.comment_count = (

@@ -149,6 +149,52 @@ def test_comment_count_and_order(client, auth_headers, make_user):
     assert detail["comment_count"] == 1
 
 
+def test_reply_comment_keeps_one_level(client, auth_headers, make_user):
+    post = _create_post(client, auth_headers, "楼中楼测试").json()["data"]
+    bob = make_user("bob")
+    carol = make_user("carol")
+
+    root = client.post(
+        "/api/post/comment",
+        json={"post_id": post["id"], "content": "根评论"},
+        headers=bob,
+    ).json()["data"]
+
+    # carol 回复根评论：parent_id 指向根，reply_to 是 bob
+    reply = client.post(
+        "/api/post/comment",
+        json={"post_id": post["id"], "content": "回复一层", "parent_id": root["id"]},
+        headers=carol,
+    ).json()["data"]
+    assert reply["parent_id"] == root["id"]
+    assert reply["reply_to_nickname"]
+
+    # bob 再回复 carol 的回复：仍然挂在根评论上，只记被回复人，不出现第二层
+    deeper = client.post(
+        "/api/post/comment",
+        json={"post_id": post["id"], "content": "回复两层", "parent_id": reply["id"]},
+        headers=bob,
+    ).json()["data"]
+    assert deeper["parent_id"] == root["id"]
+    assert deeper["reply_to_nickname"]
+
+    items = client.get(
+        f"/api/post/comment/list?post_id={post['id']}", headers=auth_headers
+    ).json()["data"]["items"]
+    assert len(items) == 3
+    assert [item["parent_id"] for item in items].count(root["id"]) == 2
+
+
+def test_reply_missing_comment_404(client, auth_headers):
+    post = _create_post(client, auth_headers, "回复不存在的评论").json()["data"]
+    resp = client.post(
+        "/api/post/comment",
+        json={"post_id": post["id"], "content": "乱回", "parent_id": 999999},
+        headers=auth_headers,
+    )
+    assert resp.status_code == 404
+
+
 def test_cannot_delete_other_post(client, auth_headers, make_user):
     post = _create_post(client, auth_headers, "我的").json()["data"]
     bob = make_user("bob")

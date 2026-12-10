@@ -84,7 +84,9 @@ def create_comment(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    data = post_service.create_comment(db, user, payload.post_id, payload.content)
+    data = post_service.create_comment(
+        db, user, payload.post_id, payload.content, payload.parent_id
+    )
     return ok(data, "评论成功")
 
 

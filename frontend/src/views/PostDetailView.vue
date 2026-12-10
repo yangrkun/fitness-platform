@@ -32,6 +32,40 @@ const draft = ref('')
 const sending = ref(false)
 const liking = ref(false)
 
+// 回复目标：{ id: 根评论 id, nickname: 被回复人昵称 }
+const replyTarget = ref(null)
+const draftInput = ref(null)
+
+const commentThreads = computed(() => {
+  const roots = []
+  const byId = new Map()
+  comments.value
+    .filter((item) => !item.parent_id)
+    .forEach((item) => {
+      const node = { ...item, children: [] }
+      byId.set(item.id, node)
+      roots.push(node)
+    })
+  comments.value
+    .filter((item) => item.parent_id)
+    .forEach((item) => {
+      const parent = byId.get(item.parent_id)
+      if (parent) parent.children.push(item)
+      // 父评论已被删除时，把这条回复当成一条普通评论显示，不吞数据
+      else roots.push({ ...item, parent_id: 0, children: [] })
+    })
+  return roots
+})
+
+function startReply(comment) {
+  replyTarget.value = { id: comment.parent_id || comment.id, nickname: comment.author.nickname }
+  draftInput.value?.focus()
+}
+
+function cancelReply() {
+  replyTarget.value = null
+}
+
 const confirmOpen = ref(false)
 const pendingDelete = ref(null) // { type: 'post' | 'comment', id }
 const deleting = ref(false)
@@ -97,10 +131,15 @@ async function sendComment() {
   if (sending.value) return
   sending.value = true
   try {
-    const comment = await addPostComment(post.value.id, content)
+    const comment = await addPostComment(
+      post.value.id,
+      content,
+      replyTarget.value ? replyTarget.value.id : 0
+    )
     comments.value = [...comments.value, comment]
     post.value.comment_count += 1
     draft.value = ''
+    replyTarget.value = null
   } catch (error) {
     toast.error(error.message || '评论失败')
   } finally {
@@ -176,7 +215,13 @@ onMounted(load)
       </section>
 
       <template v-else>
-        <PostCard :post="post" @like="toggleLike" @open="() => {}" @delete="askDeletePost" />
+        <PostCard
+          :post="post"
+          :detail-link="false"
+          @like="toggleLike"
+          @open="() => {}"
+          @delete="askDeletePost"
+        />
 
         <section class="comments">
           <header class="comments-head">
@@ -194,30 +239,65 @@ onMounted(load)
           </button>
 
           <ul v-if="comments.length" class="comment-list">
-            <li v-for="comment in comments" :key="comment.id" class="comment">
-              <router-link :to="{ name: 'user', params: { userId: comment.author.id } }">
-                <UserAvatar :name="comment.author.nickname" :src="comment.author.avatar" :size="32" />
-              </router-link>
-              <div class="comment-body">
-                <div class="comment-meta">
-                  <router-link
-                    :to="{ name: 'user', params: { userId: comment.author.id } }"
-                    class="comment-nick"
-                  >
-                    {{ comment.author.nickname }}
-                  </router-link>
-                  <span class="comment-time">{{ (comment.create_time || '').slice(5, 16) }}</span>
-                  <button
-                    v-if="comment.can_delete"
-                    class="comment-del"
-                    type="button"
-                    @click="askDeleteComment(comment)"
-                  >
-                    删除
-                  </button>
+            <li v-for="thread in commentThreads" :key="thread.id" class="comment-thread">
+              <div class="comment">
+                <router-link :to="{ name: 'user', params: { userId: thread.author.id } }">
+                  <UserAvatar :name="thread.author.nickname" :src="thread.author.avatar" :size="32" />
+                </router-link>
+                <div class="comment-body">
+                  <div class="comment-meta">
+                    <router-link
+                      :to="{ name: 'user', params: { userId: thread.author.id } }"
+                      class="comment-nick"
+                    >
+                      {{ thread.author.nickname }}
+                    </router-link>
+                    <span class="comment-time">{{ (thread.create_time || '').slice(5, 16) }}</span>
+                    <button class="comment-reply" type="button" @click="startReply(thread)">回复</button>
+                    <button
+                      v-if="thread.can_delete"
+                      class="comment-del"
+                      type="button"
+                      @click="askDeleteComment(thread)"
+                    >
+                      删除
+                    </button>
+                  </div>
+                  <p class="comment-text">{{ thread.content }}</p>
                 </div>
-                <p class="comment-text">{{ comment.content }}</p>
               </div>
+
+              <ul v-if="thread.children.length" class="comment-children">
+                <li v-for="child in thread.children" :key="child.id" class="comment">
+                  <router-link :to="{ name: 'user', params: { userId: child.author.id } }">
+                    <UserAvatar :name="child.author.nickname" :src="child.author.avatar" :size="26" />
+                  </router-link>
+                  <div class="comment-body">
+                    <div class="comment-meta">
+                      <router-link
+                        :to="{ name: 'user', params: { userId: child.author.id } }"
+                        class="comment-nick"
+                      >
+                        {{ child.author.nickname }}
+                      </router-link>
+                      <span class="comment-time">{{ (child.create_time || '').slice(5, 16) }}</span>
+                      <button class="comment-reply" type="button" @click="startReply(child)">回复</button>
+                      <button
+                        v-if="child.can_delete"
+                        class="comment-del"
+                        type="button"
+                        @click="askDeleteComment(child)"
+                      >
+                        删除
+                      </button>
+                    </div>
+                    <p class="comment-text">
+                      <span v-if="child.reply_to_nickname" class="reply-to">回复 @{{ child.reply_to_nickname }}：</span>
+                      {{ child.content }}
+                    </p>
+                  </div>
+                </li>
+              </ul>
             </li>
           </ul>
           <p v-else class="no-comment">还没有评论，来说两句。</p>
@@ -227,18 +307,25 @@ onMounted(load)
 
     <form v-if="post" class="comment-bar" @submit.prevent="sendComment">
       <div class="container comment-bar-inner">
-        <input
-          v-model="draft"
-          class="input"
-          type="text"
-          maxlength="300"
-          placeholder="写条评论…"
-          aria-label="评论内容"
-        />
-        <button class="btn btn-primary btn-sm" type="submit" :disabled="sending || !draft.trim()">
-          <span v-if="sending" class="spinner" />
-          {{ sending ? '发送中' : '发送' }}
-        </button>
+        <div v-if="replyTarget" class="reply-chip">
+          <span>回复 @{{ replyTarget.nickname }}</span>
+          <button type="button" aria-label="取消回复" @click="cancelReply">✕</button>
+        </div>
+        <div class="comment-bar-row">
+          <input
+            ref="draftInput"
+            v-model="draft"
+            class="input"
+            type="text"
+            maxlength="300"
+            :placeholder="replyTarget ? `回复 @${replyTarget.nickname}…` : '写条评论…'"
+            aria-label="评论内容"
+          />
+          <button class="btn btn-primary btn-sm" type="submit" :disabled="sending || !draft.trim()">
+            <span v-if="sending" class="spinner" />
+            {{ sending ? '发送中' : '发送' }}
+          </button>
+        </div>
       </div>
     </form>
 
@@ -418,8 +505,87 @@ onMounted(load)
 
 .comment-bar-inner {
   display: flex;
+  flex-direction: column;
   gap: 8px;
   width: min(640px, calc(100% - 32px));
+}
+
+.comment-bar-row {
+  display: flex;
+  gap: 8px;
+}
+
+.reply-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 4px 8px 4px 10px;
+  border-radius: 999px;
+  background: var(--brand-soft);
+  color: var(--brand-deep);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.reply-chip button {
+  padding: 0 2px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 11px;
+  line-height: 1;
+  opacity: 0.65;
+}
+
+.reply-chip button:hover {
+  opacity: 1;
+}
+
+.comment-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.comment-children {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0 0 0 12px;
+  border-left: 2px solid var(--line);
+  list-style: none;
+}
+
+.comment-reply {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: #9aa8a0;
+  font-size: 11px;
+}
+
+.comment-reply:hover {
+  color: var(--brand);
+}
+
+.comment-meta .comment-del {
+  margin-left: 0;
+}
+
+.comment-meta {
+  flex-wrap: wrap;
+}
+
+.comment-meta .comment-time + .comment-reply {
+  margin-left: auto;
+}
+
+.reply-to {
+  color: var(--brand);
+  font-weight: 700;
 }
 
 .comment-bar-inner .input {

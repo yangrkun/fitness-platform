@@ -269,6 +269,7 @@ class PostCreateRequest(BaseModel):
 class CommentCreateRequest(BaseModel):
     post_id: int = Field(..., gt=0)
     content: str = Field(..., max_length=300)
+    parent_id: int = Field(0, ge=0, description="回复的根评论 id，0 表示直接评论动态")
 
     @field_validator("content")
     @classmethod

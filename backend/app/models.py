@@ -322,6 +322,10 @@ class PostComment(Base):
         nullable=False,
     )
     content: Mapped[str] = mapped_column(String(300), nullable=False)
+    # 楼中楼：只做一层。parent_id 记的是“根评论”，回复请求本身记在 reply_to_*。
+    parent_id: Mapped[int] = mapped_column(ID_TYPE, default=0, nullable=False, index=True)
+    reply_to_user_id: Mapped[int] = mapped_column(ID_TYPE, default=0, nullable=False)
+    reply_to_nickname: Mapped[str] = mapped_column(String(50), default="", nullable=False)
     create_time: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.now, nullable=False
     )

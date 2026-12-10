@@ -155,10 +155,10 @@ export function getPostComments(postId, { beforeId = null, limit = 50 } = {}) {
   return http.get('/post/comment/list', { params }).then((res) => res.data.data)
 }
 
-export function addPostComment(postId, content) {
-  return http
-    .post('/post/comment', { post_id: postId, content })
-    .then((res) => res.data.data)
+export function addPostComment(postId, content, parentId = 0) {
+  const body = { post_id: postId, content }
+  if (parentId) body.parent_id = parentId
+  return http.post('/post/comment', body).then((res) => res.data.data)
 }
 
 export function deletePostComment(commentId) {

@@ -4,7 +4,9 @@ import { computed } from 'vue'
 import UserAvatar from './UserAvatar.vue'
 
 const props = defineProps({
-  post: { type: Object, required: true }
+  post: { type: Object, required: true },
+  // 详情页复用了同一张卡片，那里不需要再出现「查看详情」
+  detailLink: { type: Boolean, default: true }
 })
 
 defineEmits(['like', 'open', 'delete'])
@@ -109,7 +111,7 @@ const thumbClass = computed(() => {
         </svg>
         <span>{{ post.comment_count }}</span>
       </button>
-      <span class="open-hint">查看详情</span>
+      <span v-if="detailLink" class="open-hint">查看详情</span>
     </footer>
   </article>
 </template>

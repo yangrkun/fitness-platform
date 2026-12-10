@@ -191,10 +191,14 @@ CREATE TABLE IF NOT EXISTS `post_comment` (
   `post_id` BIGINT NOT NULL COMMENT '动态ID',
   `user_id` BIGINT NOT NULL COMMENT '评论者ID',
   `content` VARCHAR(300) NOT NULL COMMENT '评论内容',
+  `parent_id` BIGINT NOT NULL DEFAULT 0 COMMENT '所属根评论ID，0 表示直接评论动态',
+  `reply_to_user_id` BIGINT NOT NULL DEFAULT 0 COMMENT '被回复用户ID',
+  `reply_to_nickname` VARCHAR(50) NOT NULL DEFAULT '' COMMENT '被回复人昵称快照',
   `create_time` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '评论时间',
   PRIMARY KEY (`id`),
   KEY `idx_post_comment_post` (`post_id`),
   KEY `idx_post_comment_user` (`user_id`),
+  KEY `idx_post_comment_parent` (`parent_id`),
   CONSTRAINT `fk_post_comment_post`
     FOREIGN KEY (`post_id`) REFERENCES `post` (`id`) ON DELETE CASCADE,
   CONSTRAINT `fk_post_comment_user`
