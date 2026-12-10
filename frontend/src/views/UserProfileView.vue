@@ -688,7 +688,7 @@ watch(() => route.params.userId, load)
   }
 }
 
-@media (max-width: 640px) {
+@container (max-width: 640px) {
   .hero-card {
     padding: 16px;
   }

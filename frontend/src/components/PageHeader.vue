@@ -81,7 +81,7 @@ defineEmits(['back'])
   gap: 8px;
 }
 
-@media (max-width: 640px) {
+@container (max-width: 640px) {
   .page-header-inner {
     width: calc(100% - 32px);
   }

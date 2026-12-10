@@ -1592,7 +1592,7 @@ function goBack() {
   display: none;
 }
 
-@media (max-width: 980px) {
+@container (max-width: 980px) {
   .chat-body {
     grid-template-columns: 1fr;
   }
@@ -1651,7 +1651,7 @@ function goBack() {
   }
 }
 
-@media (max-width: 640px) {
+@container (max-width: 640px) {
   .chat-topbar {
     height: 68px;
     padding: 0 14px;

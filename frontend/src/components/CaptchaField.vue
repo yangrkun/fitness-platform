@@ -124,7 +124,7 @@ defineExpose({
   font-size: 12px;
 }
 
-@media (max-width: 640px) {
+@container (max-width: 640px) {
   .captcha-image {
     width: 104px;
   }

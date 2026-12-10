@@ -692,7 +692,7 @@ onMounted(() => {
   text-align: center;
 }
 
-@media (max-width: 640px) {
+@container (max-width: 640px) {
   .detail-hero h1 {
     font-size: 23px;
   }

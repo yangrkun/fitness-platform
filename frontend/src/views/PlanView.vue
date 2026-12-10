@@ -1171,7 +1171,7 @@ function cancelForceRegenerate() {
   line-height: 1.6;
 }
 
-@media (max-width: 640px) {
+@container (max-width: 640px) {
   .exercise-mask {
     align-items: flex-end;
     padding: 0;
@@ -1197,7 +1197,7 @@ function cancelForceRegenerate() {
   border-top-color: var(--brand);
 }
 
-@media (max-width: 800px) {
+@container (max-width: 800px) {
   .plan-topbar {
     padding: 0 16px;
   }
@@ -1212,7 +1212,7 @@ function cancelForceRegenerate() {
   }
 }
 
-@media (max-width: 640px) {
+@container (max-width: 640px) {
   .plan-topbar {
     min-height: 68px;
     gap: 10px;

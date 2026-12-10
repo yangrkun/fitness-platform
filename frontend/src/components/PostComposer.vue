@@ -351,7 +351,7 @@ async function submit() {
   transform: translateY(10px) scale(0.98);
 }
 
-@media (max-width: 640px) {
+@container (max-width: 640px) {
   .composer-mask {
     align-items: end;
     padding: 0;

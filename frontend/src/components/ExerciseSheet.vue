@@ -153,7 +153,7 @@ defineEmits(['close'])
   line-height: 1.6;
 }
 
-@media (max-width: 640px) {
+@container (max-width: 640px) {
   .exercise-mask {
     align-items: flex-end;
     padding: 0;

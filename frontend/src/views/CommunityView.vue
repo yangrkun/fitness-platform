@@ -315,7 +315,7 @@ onMounted(load)
   line-height: 1.7;
 }
 
-@media (max-width: 640px) {
+@container (max-width: 640px) {
   .community-top {
     padding-top: 20px;
   }

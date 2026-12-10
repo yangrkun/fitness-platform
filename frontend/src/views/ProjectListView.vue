@@ -585,7 +585,7 @@ function logout() {
   line-height: 1.75;
 }
 
-@media (max-width: 720px) {
+@container (max-width: 720px) {
   .topbar {
     height: 72px;
   }

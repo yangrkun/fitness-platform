@@ -528,7 +528,7 @@ input[type="number"] {
 }
 
 /* 窄屏表格：列多时压缩字号与内边距，保证不撑破气泡 */
-@media (max-width: 640px) {
+@container (max-width: 640px) {
   .markdown table {
     font-size: 11px;
   }
@@ -563,7 +563,7 @@ input[type="number"] {
   background: transparent;
 }
 
-@media (max-width: 640px) {
+@container (max-width: 640px) {
   .container {
     width: calc(100% - 32px);
   }

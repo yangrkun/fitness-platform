@@ -263,7 +263,7 @@ const planRows = [
   text-align: center;
 }
 
-@media (max-width: 980px) {
+@container (max-width: 980px) {
   .auth-shell {
     grid-template-columns: 1fr;
   }

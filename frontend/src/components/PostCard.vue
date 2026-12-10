@@ -246,7 +246,7 @@ const thumbClass = computed(() => {
   font-weight: 600;
 }
 
-@media (max-width: 640px) {
+@container (max-width: 640px) {
   .post-card {
     padding: 15px 15px 10px;
     border-radius: 18px;

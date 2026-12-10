@@ -607,7 +607,7 @@ onBeforeUnmount(() => {
   }
 }
 
-@media (max-width: 640px) {
+@container (max-width: 640px) {
   .detail-main,
   .actions-inner {
     width: calc(100% - 24px);

@@ -475,7 +475,7 @@ watch(partnerId, () => {
   margin-bottom: 1px;
 }
 
-@media (max-width: 640px) {
+@container (max-width: 640px) {
   .chat-head,
   .chat-main,
   .compose-inner {

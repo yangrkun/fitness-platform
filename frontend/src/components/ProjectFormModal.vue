@@ -386,7 +386,7 @@ function submit() {
   }
 }
 
-@media (max-width: 640px) {
+@container (max-width: 640px) {
   .overlay {
     align-items: flex-end;
     padding: 12px;

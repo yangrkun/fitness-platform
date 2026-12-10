@@ -490,7 +490,7 @@ onBeforeUnmount(() => {
   line-height: 1.7;
 }
 
-@media (max-width: 640px) {
+@container (max-width: 640px) {
   .places-main {
     width: calc(100% - 24px);
   }

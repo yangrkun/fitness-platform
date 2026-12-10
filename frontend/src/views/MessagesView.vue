@@ -280,7 +280,7 @@ onUnmounted(() => {
   line-height: 1.7;
 }
 
-@media (max-width: 640px) {
+@container (max-width: 640px) {
   .messages-main {
     width: calc(100% - 24px);
   }

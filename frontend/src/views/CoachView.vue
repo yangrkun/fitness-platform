@@ -734,7 +734,7 @@ async function confirmUnpublish() {
   outline: none;
 }
 
-@media (max-width: 640px) {
+@container (max-width: 640px) {
   .coach-top {
     padding-top: 20px;
   }

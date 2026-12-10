@@ -768,7 +768,7 @@ onMounted(() => {
   font-weight: 800;
 }
 
-@media (max-width: 480px) {
+@container (max-width: 480px) {
   .create-hero-arrow {
     display: none;
   }
@@ -938,7 +938,7 @@ onMounted(() => {
   width: 70%;
 }
 
-@media (max-width: 480px) {
+@container (max-width: 480px) {
   .quick {
     grid-template-columns: 1fr;
   }
