@@ -1,6 +1,6 @@
 <script setup>
-import { onMounted, onUnmounted, reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import UserAvatar from '../components/UserAvatar.vue'
@@ -8,10 +8,27 @@ import { getMyPlans, getPlanMarket, publishPlan } from '../api'
 import { useToast } from '../composables/useToast'
 import { fxPrice, fxWeekRange } from '../utils/fx'
 
+const route = useRoute()
 const router = useRouter()
 const toast = useToast()
 
-const activeTab = ref('market')
+// 商城 Tab 带 ?tab=market 进来落在方案市场；其余情况默认我的方案
+const activeTab = ref(route.query.tab === 'market' ? 'market' : 'my')
+
+watch(
+  () => route.query.tab,
+  (value) => {
+    activeTab.value = value === 'market' ? 'market' : 'my'
+  }
+)
+
+function selectTab(tab) {
+  activeTab.value = tab
+  // 分栏切换同步到 URL，避免「商城」Tab 指向同地址时点不动
+  if (route.query.tab !== tab) {
+    router.replace({ query: { ...route.query, tab } })
+  }
+}
 
 const myPlans = ref([])
 const myLoading = ref(true)
@@ -182,8 +199,9 @@ async function confirmUnpublish() {
   <div class="coach-page">
     <header class="coach-top">
       <div class="container">
-        <p class="eyebrow">COACH</p>
-        <h1>教练</h1>
+        <p class="eyebrow">SHOP</p>
+        <h1>商城</h1>
+        <p class="coach-sub">教练方案 · 演示环境不支持真实支付</p>
       </div>
     </header>
 
@@ -192,14 +210,14 @@ async function confirmUnpublish() {
         <button
           type="button"
           :class="['seg', { active: activeTab === 'my' }]"
-          @click="activeTab = 'my'"
+          @click="selectTab('my')"
         >
           我的方案
         </button>
         <button
           type="button"
           :class="['seg', { active: activeTab === 'market' }]"
-          @click="activeTab = 'market'"
+          @click="selectTab('market')"
         >
           方案市场
         </button>
@@ -290,7 +308,7 @@ async function confirmUnpublish() {
           <div class="empty-art">✳</div>
           <h2>还没有人发布方案</h2>
           <p>把你的周计划发布出来，别人就能一键复制去练。</p>
-          <button class="btn btn-primary btn-sm" type="button" @click="activeTab = 'my'">
+          <button class="btn btn-primary btn-sm" type="button" @click="selectTab('my')">
             去发布第一个
           </button>
         </section>
@@ -395,6 +413,13 @@ async function confirmUnpublish() {
   font-size: 28px;
   font-weight: 800;
   letter-spacing: -0.035em;
+}
+
+.coach-sub {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
 }
 
 .coach-main {

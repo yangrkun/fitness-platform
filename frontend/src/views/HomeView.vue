@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
 import ProjectFormModal from '../components/ProjectFormModal.vue'
@@ -9,7 +9,6 @@ import {
   getCurrentPlan,
   getMyProfile,
   getPostFeed,
-  getUnreadCount,
   listProjects
 } from '../api'
 import { useToast } from '../composables/useToast'
@@ -28,7 +27,6 @@ const plan = ref(null)
 const planLoading = ref(true)
 const activeProjectId = ref(null)
 const profile = ref(null)
-const unreadCount = ref(0)
 const latestPosts = ref([])
 const modalOpen = ref(false)
 const creating = ref(false)
@@ -99,32 +97,35 @@ const todayProgress = computed(() => {
   return `${todayStats.value.completed}/${todayStats.value.total}`
 })
 
-const coachLink = computed(() => {
-  if (!activeProject.value) return { name: 'projects' }
-  return { name: 'chat', params: { projectId: activeProject.value.id } }
+const gridItems = computed(() => {
+  const items = [
+    {
+      key: 'my-plans',
+      label: '我的方案',
+      icon: '📋',
+      to: { name: 'coach', query: { tab: 'mine' } }
+    },
+    { key: 'places', label: '附近场馆', icon: '📍', to: { name: 'places' } },
+    { key: 'booking', label: '我的预约', icon: '📅', to: { name: 'booking' } }
+  ]
+  if (projects.value.length) {
+    items.unshift({
+      key: 'create',
+      label: '新建计划',
+      icon: '➕',
+      action: 'create'
+    })
+  }
+  return items
 })
 
-const gridItems = computed(() => {
-  const first = projects.value.length
-    ? { key: 'create', label: '新建计划', icon: '➕', action: 'create' }
-    : { key: 'today', label: '今日训练', icon: '🏋️', to: coachLink.value }
-  return [
-    first,
-    { key: 'my-plans', label: '我的方案', icon: '📋', to: { name: 'coach' } },
-    { key: 'market', label: '方案市场', icon: '🛍️', to: { name: 'coach' } },
-    { key: 'places', label: '附近场馆', icon: '📍', to: { name: 'places' } },
-    { key: 'community', label: '社区', icon: '💬', to: { name: 'community' } },
-    {
-      key: 'messages',
-      label: '消息',
-      icon: '✉️',
-      to: { name: 'messages' },
-      badge: unreadCount.value
-    },
-    { key: 'booking', label: '我的预约', icon: '📅', to: { name: 'booking' } },
-    { key: 'me', label: '我的', icon: '👤', to: { name: 'profile' } }
-  ]
-})
+function startToday() {
+  if (activeProject.value) {
+    router.push({ name: 'chat', params: { projectId: activeProject.value.id } })
+  } else {
+    openCreate()
+  }
+}
 
 function openCreate() {
   modalOpen.value = true
@@ -151,15 +152,6 @@ async function handleCreate(payload) {
   }
 }
 
-async function loadUnread() {
-  try {
-    const data = await getUnreadCount()
-    unreadCount.value = data.unread_count
-  } catch {
-    // 角标失败不影响首页
-  }
-}
-
 async function loadLatestPosts() {
   try {
     const data = await getPostFeed({ limit: 2 })
@@ -167,12 +159,6 @@ async function loadLatestPosts() {
   } catch {
     // 最新动态是补充内容，失败就整块隐藏，不打扰用户
     latestPosts.value = []
-  }
-}
-
-function handleVisibility() {
-  if (document.visibilityState === 'visible') {
-    loadUnread()
   }
 }
 
@@ -223,13 +209,7 @@ function openProject(project) {
 
 onMounted(() => {
   load()
-  loadUnread()
   loadLatestPosts()
-  document.addEventListener('visibilitychange', handleVisibility)
-})
-
-onUnmounted(() => {
-  document.removeEventListener('visibilitychange', handleVisibility)
 })
 </script>
 
@@ -255,7 +235,7 @@ onUnmounted(() => {
             <span v-if="todayProgress" class="welcome-progress">{{ todayProgress }}</span>
           </div>
         </div>
-        <button class="welcome-start" type="button" @click="router.push(coachLink)">
+        <button class="welcome-start" type="button" @click="startToday">
           开始
         </button>
       </section>
@@ -274,7 +254,7 @@ onUnmounted(() => {
         <span class="create-hero-arrow">→</span>
       </button>
 
-      <section class="entry-grid">
+      <section :class="['entry-grid', { three: !projects.length }]">
         <template v-for="item in gridItems" :key="item.key">
           <button
             v-if="item.action === 'create'"
@@ -739,6 +719,10 @@ onUnmounted(() => {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
   margin-top: 14px;
+}
+
+.entry-grid.three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .entry-item {

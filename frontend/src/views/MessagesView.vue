@@ -83,7 +83,7 @@ onUnmounted(() => {
 
 <template>
   <div class="messages-page">
-    <PageHeader title="消息" back @back="goBack('/me')" />
+    <PageHeader title="消息" eyebrow="MESSAGES" />
 
     <main class="container messages-main">
       <div v-if="loading" class="skeleton-list">
