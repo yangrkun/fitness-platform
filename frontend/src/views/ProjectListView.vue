@@ -132,11 +132,6 @@ function enterPlan(project) {
   rememberProject(project)
   router.push({ name: 'plan', params: { projectId: project.id } })
 }
-
-function logout() {
-  auth.logout()
-  router.replace('/login')
-}
 </script>
 
 <template>
@@ -152,7 +147,6 @@ function logout() {
           <span class="avatar">{{ userInitial }}</span>
           <span class="username">{{ username }}</span>
         </div>
-        <button class="btn btn-ghost btn-sm" type="button" @click="logout">退出</button>
       </div>
     </header>
 
