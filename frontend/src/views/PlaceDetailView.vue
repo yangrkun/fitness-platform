@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
+import { createBooking } from '../api'
 import { useToast } from '../composables/useToast'
 import { formatDistance } from '../utils/geo'
 import { hasAmapKey, loadAmap } from '../utils/amap'
@@ -25,6 +26,25 @@ const distanceText = computed(() =>
   place.value ? formatDistance(place.value.distance) : ''
 )
 
+const businessHint = computed(() => {
+  if (!place.value) return ''
+  return place.value.biz_time || place.value.tel
+    ? '营业信息见下方'
+    : '暂无营业信息'
+})
+
+// 32px 自定义标记：主色圆 + 3px 白描边 + 中心白点，不依赖图片素材。
+const MARKER_HTML =
+  '<div style="width:32px;height:32px;box-sizing:border-box;border-radius:50%;background:#17694a;border:3px solid #ffffff;box-shadow:0 2px 8px rgba(12,61,42,0.35);display:flex;align-items:center;justify-content:center;"><span style="width:8px;height:8px;border-radius:50%;background:#ffffff;"></span></div>'
+
+const bookingOpen = ref(false)
+const booked = ref(false)
+const bookingTime = ref('')
+const bookingRemark = ref('')
+const minBookingTime = ref('')
+const bookingError = ref('')
+const submitting = ref(false)
+
 let map = null
 let marker = null
 let disposed = false
@@ -33,8 +53,65 @@ function goPlaces() {
   router.push({ name: 'places' })
 }
 
-function booking() {
-  toast.success('演示环境，预约功能即将上线')
+function pad(value) {
+  return String(value).padStart(2, '0')
+}
+
+function toInputValue(date) {
+  return [
+    date.getFullYear(),
+    pad(date.getMonth() + 1),
+    pad(date.getDate())
+  ].join('-') + `T${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+function openBooking() {
+  if (booked.value) return
+  const min = new Date(Date.now() + 30 * 60 * 1000)
+  minBookingTime.value = toInputValue(min)
+  bookingTime.value = minBookingTime.value
+  bookingError.value = ''
+  bookingOpen.value = true
+}
+
+function closeBooking() {
+  if (submitting.value) return
+  bookingOpen.value = false
+}
+
+async function submitBooking() {
+  if (!place.value) return
+  if (!bookingTime.value) {
+    bookingError.value = '请选择预约时间'
+    return
+  }
+  const selected = new Date(bookingTime.value)
+  const min = new Date(minBookingTime.value || Date.now() + 30 * 60 * 1000)
+  if (Number.isNaN(selected.getTime()) || selected < min) {
+    bookingError.value = '预约时间需在 30 分钟之后'
+    return
+  }
+
+  submitting.value = true
+  bookingError.value = ''
+  try {
+    await createBooking({
+      place_id: place.value.id,
+      place_name: place.value.name,
+      place_address: place.value.address || '',
+      place_lng: place.value.lng || null,
+      place_lat: place.value.lat || null,
+      booking_time: bookingTime.value,
+      remark: bookingRemark.value.trim()
+    })
+    booked.value = true
+    bookingOpen.value = false
+    toast.success('预约成功')
+  } catch (error) {
+    bookingError.value = error.message || '预约失败，请稍后重试'
+  } finally {
+    submitting.value = false
+  }
 }
 
 onMounted(async () => {
@@ -47,7 +124,12 @@ onMounted(async () => {
       Number(place.value.lat) || 38.0428
     ]
     map = new AMap.Map(mapEl.value, { zoom: 16, center })
-    marker = new AMap.Marker({ position: center, map })
+    marker = new AMap.Marker({
+      position: center,
+      map,
+      content: MARKER_HTML,
+      offset: new AMap.Pixel(-16, -16)
+    })
     mapStatus.value = 'ready'
   } catch {
     mapStatus.value = 'missing'
@@ -97,7 +179,24 @@ onBeforeUnmount(() => {
             <span v-if="place.type" class="type-tag">{{ place.type }}</span>
           </div>
           <p class="info-address">{{ place.address || '地址暂缺' }}</p>
-          <p class="info-distance">距离 {{ distanceText }}</p>
+          <p class="info-distance">
+            距你 {{ distanceText }} · {{ place.type || '运动场馆' }}
+          </p>
+        </section>
+
+        <section class="venue-info-card">
+          <h3>场馆信息</h3>
+          <div class="venue-row">
+            <span class="venue-label">营业时间</span>
+            <span class="venue-value">{{ place.biz_time || '暂无营业时间' }}</span>
+          </div>
+          <div class="venue-row">
+            <span class="venue-label">电话</span>
+            <a v-if="place.tel" class="venue-value venue-link" :href="`tel:${place.tel}`">
+              {{ place.tel }}
+            </a>
+            <span v-else class="venue-value muted">暂无电话</span>
+          </div>
         </section>
       </template>
 
@@ -113,10 +212,72 @@ onBeforeUnmount(() => {
 
     <div v-if="place" class="detail-actions">
       <div class="container actions-inner">
-        <span class="actions-distance">距离 {{ distanceText }}</span>
-        <!-- P6: 接 POST /api/booking，字段见 NEXT.md「P6 预告」 -->
-        <button class="btn btn-primary" type="button" @click="booking">预约</button>
+        <span class="actions-distance">{{ businessHint }}</span>
+        <button
+          class="btn btn-primary"
+          type="button"
+          :disabled="booked"
+          @click="openBooking"
+        >
+          {{ booked ? '已预约' : '预约' }}
+        </button>
       </div>
+    </div>
+
+    <div v-if="bookingOpen" class="modal-backdrop" @click.self="closeBooking">
+      <section
+        class="booking-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="booking-title"
+      >
+        <p class="eyebrow">BOOKING</p>
+        <h2 id="booking-title">预约场馆</h2>
+        <p class="booking-place">{{ place?.name }}</p>
+
+        <label class="booking-field">
+          <span>预约时间</span>
+          <input
+            v-model="bookingTime"
+            class="input"
+            type="datetime-local"
+            :min="minBookingTime"
+          />
+        </label>
+
+        <label class="booking-field">
+          <span>备注（选填，最多 100 字）</span>
+          <input
+            v-model="bookingRemark"
+            class="input"
+            type="text"
+            maxlength="100"
+            placeholder="例如：带毛巾、想上团课"
+          />
+        </label>
+
+        <p v-if="bookingError" class="booking-error">{{ bookingError }}</p>
+
+        <div class="booking-actions">
+          <button
+            class="btn btn-ghost"
+            type="button"
+            :disabled="submitting"
+            @click="closeBooking"
+          >
+            取消
+          </button>
+          <button
+            class="btn btn-primary"
+            type="button"
+            :disabled="submitting"
+            @click="submitBooking"
+          >
+            <span v-if="submitting" class="spinner" />
+            {{ submitting ? '提交中…' : '确认预约' }}
+          </button>
+        </div>
+      </section>
     </div>
   </div>
 </template>
@@ -231,6 +392,58 @@ onBeforeUnmount(() => {
   font-weight: 800;
 }
 
+.venue-info-card {
+  margin-top: 12px;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: #ffffff;
+  box-shadow: var(--shadow-card);
+}
+
+.venue-info-card h3 {
+  margin: 0 0 6px;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.venue-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 0;
+}
+
+.venue-row + .venue-row {
+  border-top: 1px solid #f1f4ee;
+}
+
+.venue-label {
+  flex-shrink: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.venue-value {
+  min-width: 0;
+  color: var(--ink-3);
+  font-size: 13px;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.venue-link {
+  color: var(--brand);
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.venue-value.muted {
+  color: var(--muted);
+}
+
 .detail-actions {
   position: fixed;
   right: 0;
@@ -305,6 +518,93 @@ onBeforeUnmount(() => {
 
 .lost-card {
   margin-top: 40px;
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(18, 28, 22, 0.45);
+  animation: backdrop-in 0.18s ease both;
+}
+
+.booking-modal {
+  width: min(420px, 100%);
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+  padding: 22px;
+  border-radius: 22px;
+  background: #ffffff;
+  box-shadow: 0 24px 60px rgba(16, 40, 28, 0.28);
+  animation: modal-in 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.booking-modal h2 {
+  margin: 0;
+  font-size: 21px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.booking-place {
+  margin: 6px 0 18px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.booking-field {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.booking-field span {
+  color: var(--ink-3);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.booking-field .input {
+  width: 100%;
+}
+
+.booking-error {
+  margin: 0 0 12px;
+  color: var(--danger);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.booking-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+@keyframes backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 @media (max-width: 640px) {

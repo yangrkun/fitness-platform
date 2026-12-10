@@ -2,9 +2,11 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
+import UserAvatar from '../components/UserAvatar.vue'
 import {
   getCurrentPlan,
   getMyProfile,
+  getPostFeed,
   getUnreadCount,
   listProjects
 } from '../api'
@@ -25,6 +27,7 @@ const planLoading = ref(true)
 const activeProjectId = ref(null)
 const profile = ref(null)
 const unreadCount = ref(0)
+const latestPosts = ref([])
 
 function localDateOnly(date = new Date()) {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate())
@@ -74,13 +77,22 @@ const todayStats = computed(() => {
   const completed = items.filter((item) => item.completed).length
   return { completed, total: items.length, percent: items.length ? Math.round((completed / items.length) * 100) : 0 }
 })
-const todaySummary = computed(() => {
+function truncateText(text, max = 8) {
+  return text.length > max ? `${text.slice(0, max)}…` : text
+}
+
+const todayFocus = computed(() => {
   if (loading.value) return '正在加载今日安排…'
   if (!projects.value.length) return '先建一个训练项目'
   if (!plan.value) return '本周还没有训练计划'
   if (!todayDay.value) return '今天没有安排'
   if (todayDay.value.is_rest) return '休息日'
-  return `${todayDay.value.focus || '训练'} · 已完成 ${todayStats.value.completed}/${todayStats.value.total}`
+  return truncateText(todayDay.value.focus || '训练')
+})
+
+const todayProgress = computed(() => {
+  if (!todayDay.value || todayDay.value.is_rest) return ''
+  return `${todayStats.value.completed}/${todayStats.value.total}`
 })
 
 const coachLink = computed(() => {
@@ -101,7 +113,7 @@ const gridItems = computed(() => [
     to: { name: 'messages' },
     badge: unreadCount.value
   },
-  { key: 'booking', label: '我的预约', icon: '📅', disabled: true },
+  { key: 'booking', label: '我的预约', icon: '📅', to: { name: 'booking' } },
   { key: 'me', label: '我的', icon: '👤', to: { name: 'profile' } }
 ])
 
@@ -114,14 +126,20 @@ async function loadUnread() {
   }
 }
 
+async function loadLatestPosts() {
+  try {
+    const data = await getPostFeed({ limit: 2 })
+    latestPosts.value = data.items.slice(0, 2)
+  } catch {
+    // 最新动态是补充内容，失败就整块隐藏，不打扰用户
+    latestPosts.value = []
+  }
+}
+
 function handleVisibility() {
   if (document.visibilityState === 'visible') {
     loadUnread()
   }
-}
-
-function openBooking() {
-  toast.success('演示环境，预约功能即将上线')
 }
 
 async function loadPlan(project) {
@@ -172,6 +190,7 @@ function openProject(project) {
 onMounted(() => {
   load()
   loadUnread()
+  loadLatestPosts()
   document.addEventListener('visibilitychange', handleVisibility)
 })
 
@@ -197,7 +216,10 @@ onUnmounted(() => {
         <div class="welcome-copy">
           <p class="welcome-date">{{ todayLabel }}</p>
           <h1>{{ greeting }}，{{ displayName }}</h1>
-          <p class="welcome-today">今天：{{ todaySummary }}</p>
+          <div class="welcome-today">
+            <span class="welcome-focus">今天：{{ todayFocus }}</span>
+            <span v-if="todayProgress" class="welcome-progress">{{ todayProgress }}</span>
+          </div>
         </div>
         <button class="welcome-start" type="button" @click="router.push(coachLink)">
           开始
@@ -206,18 +228,13 @@ onUnmounted(() => {
 
       <section class="entry-grid">
         <template v-for="item in gridItems" :key="item.key">
-          <router-link v-if="item.to" :to="item.to" class="entry-item">
+          <router-link :to="item.to" class="entry-item">
             <span class="entry-icon">{{ item.icon }}</span>
             <span class="entry-label">{{ item.label }}</span>
             <span v-if="item.badge > 0" class="entry-badge">
               {{ item.badge > 99 ? '99+' : item.badge }}
             </span>
           </router-link>
-          <button v-else class="entry-item disabled" type="button" @click="openBooking">
-            <span class="entry-icon">{{ item.icon }}</span>
-            <span class="entry-label">{{ item.label }}</span>
-            <span class="entry-soon">即将上线</span>
-          </button>
         </template>
       </section>
 
@@ -238,6 +255,37 @@ onUnmounted(() => {
             <strong>{{ project.project_name }}</strong>
             <em>独立对话记忆</em>
           </button>
+        </div>
+      </section>
+
+      <section v-if="latestPosts.length" class="latest">
+        <div class="section-head">
+          <h2>最新动态</h2>
+          <router-link :to="{ name: 'community' }" class="section-more">去社区</router-link>
+        </div>
+        <div class="latest-list">
+          <router-link
+            v-for="post in latestPosts"
+            :key="post.id"
+            :to="{ name: 'post', params: { postId: post.id } }"
+            class="latest-card"
+          >
+            <UserAvatar
+              :name="post.author.nickname"
+              :src="post.author.avatar"
+              :size="34"
+            />
+            <div class="latest-body">
+              <strong>{{ post.author.nickname }}</strong>
+              <p>{{ post.content || '分享了图片' }}</p>
+            </div>
+            <img
+              v-if="post.images && post.images.length"
+              :src="post.images[0]"
+              class="latest-thumb"
+              alt=""
+            />
+          </router-link>
         </div>
       </section>
     </main>
@@ -523,9 +571,31 @@ onUnmounted(() => {
 }
 
 .welcome-today {
-  margin: 8px 0 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin-top: 8px;
+}
+
+.welcome-focus {
+  min-width: 0;
+  overflow: hidden;
   color: rgba(255, 255, 255, 0.82);
   font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.welcome-progress {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
 }
 
 .welcome-start {
@@ -564,10 +634,6 @@ onUnmounted(() => {
   cursor: pointer;
 }
 
-.entry-item.disabled {
-  opacity: 0.62;
-}
-
 .entry-icon {
   font-size: 23px;
   line-height: 1;
@@ -592,18 +658,6 @@ onUnmounted(() => {
   color: #ffffff;
   font-size: 10px;
   font-weight: 800;
-}
-
-.entry-soon {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  padding: 1px 5px;
-  border-radius: 999px;
-  background: #eef1ec;
-  color: var(--muted);
-  font-size: 8.5px;
-  font-weight: 700;
 }
 
 @media (max-width: 375px) {
@@ -683,6 +737,61 @@ onUnmounted(() => {
   color: var(--muted);
   font-size: 11px;
   font-style: normal;
+}
+
+.latest {
+  margin-top: 24px;
+}
+
+.latest-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.latest-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: #ffffff;
+  box-shadow: var(--shadow-card);
+  color: inherit;
+  text-decoration: none;
+}
+
+.latest-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.latest-body strong {
+  display: block;
+  overflow: hidden;
+  color: var(--color-text);
+  font-size: 12.5px;
+  font-weight: 800;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.latest-body p {
+  margin: 3px 0 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.latest-thumb {
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  object-fit: cover;
 }
 
 .empty-card {

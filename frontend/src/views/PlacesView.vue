@@ -29,6 +29,10 @@ let marker = null
 let placeSearch = null
 let disposed = false
 
+// 32px 自定义标记：主色圆 + 3px 白描边 + 中心白点，不依赖图片素材。
+const MARKER_HTML =
+  '<div style="width:32px;height:32px;box-sizing:border-box;border-radius:50%;background:#17694a;border:3px solid #ffffff;box-shadow:0 2px 8px rgba(12,61,42,0.35);display:flex;align-items:center;justify-content:center;"><span style="width:8px;height:8px;border-radius:50%;background:#ffffff;"></span></div>'
+
 function back() {
   router.push({ name: 'home' })
 }
@@ -66,6 +70,16 @@ function locate() {
   })
 }
 
+function firstText(value) {
+  if (Array.isArray(value)) return String(value[0] || '')
+  return String(value || '')
+}
+
+function firstTel(value) {
+  // 高德部分场馆返回 "号码1;号码2"，只取第一个用于 tel: 链接
+  return firstText(value).split(';')[0].trim()
+}
+
 function normalizePoi(poi) {
   const lng = Number(poi.location?.lng) || 0
   const lat = Number(poi.location?.lat) || 0
@@ -76,14 +90,22 @@ function normalizePoi(poi) {
     type: (poi.type || '').split(';')[0],
     distance: Number(poi.distance) || 0,
     lng,
-    lat
+    lat,
+    // 营业时间/电话一起带到详情页；高德没返回就存空字符串
+    biz_time: firstText(poi.biz_time),
+    tel: firstTel(poi.tel)
   }
 }
 
 function searchNearby(keyword) {
   return new Promise((resolve, reject) => {
     if (!placeSearch) {
-      placeSearch = new AMapRef.PlaceSearch({ pageSize: 20, pageIndex: 1 })
+      // extensions: all 才会返回 tel / biz_time 等扩展字段，详情页要用
+      placeSearch = new AMapRef.PlaceSearch({
+        pageSize: 20,
+        pageIndex: 1,
+        extensions: 'all'
+      })
     }
     placeSearch.searchNearBy(
       keyword,
@@ -153,7 +175,9 @@ async function init() {
   })
   marker = new AMapRef.Marker({
     position: [location.value.lng, location.value.lat],
-    map
+    map,
+    content: MARKER_HTML,
+    offset: new AMapRef.Pixel(-16, -16)
   })
   mapStatus.value = 'ready'
 

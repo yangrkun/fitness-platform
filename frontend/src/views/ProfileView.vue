@@ -168,6 +168,10 @@ onUnmounted(() => {
             <span class="arrow">›</span>
           </span>
         </router-link>
+        <router-link :to="{ name: 'booking' }" class="menu-item">
+          <span>我的预约</span>
+          <span class="arrow">›</span>
+        </router-link>
         <router-link :to="{ name: 'projects' }" class="menu-item">
           <span>我的项目</span>
           <span class="arrow">›</span>

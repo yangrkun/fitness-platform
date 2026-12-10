@@ -380,6 +380,31 @@ class DirectMessage(Base):
     )
 
 
+class Booking(Base):
+    """场馆预约。场馆来自高德，本地没有场馆表，所以名称/地址/坐标必须冗余。"""
+
+    __tablename__ = "booking"
+    __table_args__ = (Index("idx_booking_user_id_id", "user_id", "id"),)
+
+    id: Mapped[int] = mapped_column(ID_TYPE, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        ID_TYPE,
+        ForeignKey("user.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    place_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    place_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    place_address: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    place_lng: Mapped[float | None] = mapped_column(Float, nullable=True)
+    place_lat: Mapped[float | None] = mapped_column(Float, nullable=True)
+    booking_time: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="pending", nullable=False)
+    remark: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    create_time: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.now, nullable=False
+    )
+
+
 class SmsCode(Base):
     """演示用短信验证码，不接真实短信，验证码直接返回给前端。"""
 

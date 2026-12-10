@@ -50,6 +50,12 @@ const routes = [
     meta: { requiresAuth: true }
   },
   {
+    path: '/booking',
+    name: 'booking',
+    component: () => import('../views/BookingView.vue'),
+    meta: { requiresAuth: true }
+  },
+  {
     path: '/community',
     name: 'community',
     component: () => import('../views/CommunityView.vue'),

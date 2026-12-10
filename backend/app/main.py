@@ -15,7 +15,18 @@ from .config import settings
 from .database import Base, engine
 from .errors import AppError
 from .response import ok
-from .routers import captcha, chat, fitness_project, llm, plan, post, social, upload, user
+from .routers import (
+    booking,
+    captcha,
+    chat,
+    fitness_project,
+    llm,
+    plan,
+    post,
+    social,
+    upload,
+    user,
+)
 from .services.rag import seed_knowledge
 
 logging.basicConfig(
@@ -103,6 +114,13 @@ FIELD_LABELS = {
     "nickname": "昵称",
     "avatar": "头像",
     "bio": "简介",
+    "place_id": "场馆",
+    "place_name": "场馆名称",
+    "place_address": "场馆地址",
+    "place_lng": "经度",
+    "place_lat": "纬度",
+    "booking_time": "预约时间",
+    "remark": "备注",
 }
 
 
@@ -193,6 +211,7 @@ app.include_router(plan.router)
 app.include_router(llm.router)
 app.include_router(post.router)
 app.include_router(social.router)
+app.include_router(booking.router)
 app.include_router(upload.router)
 
 # 动态配图落在本地磁盘，Docker 里由 compose 挂 volume 持久化。

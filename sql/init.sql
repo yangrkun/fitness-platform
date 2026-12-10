@@ -242,3 +242,22 @@ CREATE TABLE IF NOT EXISTS `sms_code` (
   PRIMARY KEY (`id`),
   KEY `idx_sms_code_phone_id` (`phone`, `id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='短信验证码';
+
+-- 16. 场馆预约（场馆来自高德，名称/地址/坐标冗余保存）
+CREATE TABLE IF NOT EXISTS `booking` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT COMMENT '预约ID',
+  `user_id` BIGINT NOT NULL COMMENT '预约人ID',
+  `place_id` VARCHAR(64) NOT NULL COMMENT '高德 POI ID',
+  `place_name` VARCHAR(100) NOT NULL COMMENT '场馆名称',
+  `place_address` VARCHAR(255) NOT NULL DEFAULT '' COMMENT '场馆地址',
+  `place_lng` FLOAT NULL COMMENT '经度',
+  `place_lat` FLOAT NULL COMMENT '纬度',
+  `booking_time` DATETIME NOT NULL COMMENT '预约时间',
+  `status` VARCHAR(16) NOT NULL DEFAULT 'pending' COMMENT 'pending/finished/cancelled',
+  `remark` VARCHAR(100) NULL COMMENT '备注',
+  `create_time` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  PRIMARY KEY (`id`),
+  KEY `idx_booking_user_id_id` (`user_id`, `id`),
+  CONSTRAINT `fk_booking_user`
+    FOREIGN KEY (`user_id`) REFERENCES `user` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='场馆预约';

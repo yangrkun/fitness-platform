@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -169,6 +169,31 @@ class PlanCopyRequest(BaseModel):
 class MessageSendRequest(BaseModel):
     to_user_id: int = Field(..., gt=0)
     content: str = Field(default="")
+
+
+class BookingCreateRequest(BaseModel):
+    """预约请求。场馆信息由前端从高德带来，后端原样冗余保存。"""
+
+    place_id: str = Field(..., max_length=64)
+    place_name: str = Field(..., max_length=100)
+    place_address: str = Field(default="", max_length=255)
+    place_lng: float | None = Field(default=None, ge=-180, le=180)
+    place_lat: float | None = Field(default=None, ge=-90, le=90)
+    booking_time: datetime
+    remark: str = Field(default="", max_length=100)
+
+    @field_validator("place_id", "place_name")
+    @classmethod
+    def strip_required(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("不能为空")
+        return value
+
+    @field_validator("place_address", "remark")
+    @classmethod
+    def strip_optional(cls, value: str) -> str:
+        return value.strip()
 
 
 class PlanMineCard(BaseModel):

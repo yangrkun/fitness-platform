@@ -226,3 +226,21 @@ export function readDirectMessages(userId) {
 export function getUnreadCount() {
   return http.get('/message/unread-count').then((res) => res.data.data)
 }
+
+/* ---------------- 场馆预约 ---------------- */
+
+export function createBooking(payload) {
+  return http.post('/booking', payload).then((res) => res.data.data)
+}
+
+export function getMyBookings({ beforeId = null, limit = 20 } = {}) {
+  const params = { limit }
+  if (beforeId) params.before_id = beforeId
+  return http.get('/booking/mine', { params }).then((res) => res.data.data)
+}
+
+export function cancelBooking(bookingId) {
+  return http
+    .post(`/booking/${bookingId}/cancel`)
+    .then((res) => res.data.data)
+}
