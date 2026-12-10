@@ -1,7 +1,7 @@
 # AGENTS.md · 项目交接说明
 
 > 这份文件是给**任何接手本项目的 AI 编码助手**看的。读完它再动代码，能省掉 90% 的摸索。
-> 最后更新：2026-12-09（P4 关注 + 私信完成之后）。
+> 最后更新：2026-12-10（P5 平台化完成之后）。
 > 改完任何一批功能，请顺手更新本文件里的「当前进度」和「接口/数据表」两节。
 
 ---
@@ -35,7 +35,7 @@ Vue3 + Vite（前端）｜FastAPI + SQLAlchemy（后端）｜MySQL 8（业务数
 ```
 backend/app/
   main.py            FastAPI 入口（含 /api/uploads 静态挂载）
-  models.py          14 张表的 ORM 定义
+  models.py          15 张表的 ORM 定义
   routers/           user / captcha / fitness_project / chat / plan / llm / post / upload / social
   services/          业务逻辑（plan_service 提示词与落库；post_service 动态；profile_service 主页计数；
                      access.py 统一的 assert_owner / assert_project_owner）
@@ -45,10 +45,13 @@ frontend/src/
                      CoachView 教练（我的方案 / 方案市场）、PlanMarketDetailView 方案详情、
                      CommunityView 社区动态流、PostDetailView 动态详情、UserProfileView 个人主页、
                      MessagesView 会话列表、MessageChatView 聊天页、
+                     PlacesView 附近场馆、PlaceDetailView 场馆详情、
                      ProfileView 我的、LegalView 协议、LoginView / RegisterView
   components/        TabBar 底部导航、LegalGate 首启协议弹窗、ProjectFormModal、CaptchaField、
-                     ToastHost、ConfirmDialog、UserAvatar、PostCard、PostComposer、ExerciseSheet
-  utils/             fx.js（fxPrice / fxWeekRange）、time.js（fxChatTime）
+                     ToastHost、ConfirmDialog、UserAvatar、PostCard、PostComposer、ExerciseSheet、
+                     PageHeader 统一标题栏
+  utils/             fx.js（fxPrice / fxWeekRange）、time.js（fxChatTime）、
+                     amap.js（loadAmap 动态加载高德 JS API）、geo.js（formatDistance / filterPois）
   router/index.js    路由 + 登录拦截
   api/index.js       所有接口封装（统一 res.data.data 取数）
 sql/                 init.sql 建表、seed_demo.sql 演示数据
@@ -57,7 +60,7 @@ docs/                答辩稿等，**已加入 .git/info/exclude，不进 git**
 
 ---
 
-## 3. 数据模型（14 张表）
+## 3. 数据模型（15 张表）
 
 | 表 | 关键字段 | 说明 |
 |---|---|---|
@@ -74,6 +77,7 @@ docs/                答辩稿等，**已加入 .git/info/exclude，不进 git**
 | post_comment | post_id, user_id, content | 评论 |
 | user_follow | follower_id, followee_id | `UNIQUE(follower_id, followee_id)`，关注幂等 |
 | direct_message | from_user_id, to_user_id, content(500), is_read | `INDEX(to_user_id, id)`，增量拉取与未读统计 |
+| sms_code | phone, code, expire_at, used | 演示验证码，5 分钟有效，60 秒限频 |
 | llm_call_log | tokens, cost, latency | 成本统计，`/api/llm/stats` |
 
 ---
@@ -82,7 +86,7 @@ docs/                答辩稿等，**已加入 .git/info/exclude，不进 git**
 
 统一前缀 `/api`，除登录/注册/验证码外都要 `Authorization: Bearer <token>`。
 
-- 账号：`POST /user/register`、`POST /user/login`（**返回 `data.token` / `user_id` / `username`**）、`GET /captcha`
+- 账号：`POST /user/register`、`POST /user/login`（**返回 `data.token` / `user_id` / `username`**）、`GET /captcha`、`POST /user/send-code`（**演示验证码直接放在 `data.code`**）、`POST /user/login-by-code`（手机号不存在则自动注册 `u+后6位`）
 - 主页：`GET|PUT /user/profile`（自己）、`GET /user/{id}/profile`（他人，隐藏训练数据）
 - 项目：`GET /fitness-project/list`、`POST /fitness-project/create`、`GET|PUT|DELETE /fitness-project/{id}`
 - 对话：`POST /chat/send`（SSE 流式）、`GET /chat/history?project_id&limit&before_id`
@@ -91,6 +95,7 @@ docs/                答辩稿等，**已加入 .git/info/exclude，不进 git**
 - 动态：`GET /post/list?user_id&before_id&limit`、`GET /post/detail/{id}`、`POST /post/create`、`DELETE /post/{id}`、`POST|DELETE /post/like`、`GET /post/comment/list`、`POST /post/comment`、`DELETE /post/comment/{id}`
 - 关注（P4）：`POST|DELETE /follow/{user_id}`（幂等，关注自己 400）、`GET /follow/following|followers?user_id`
 - 私信（P4）：`GET /message/conversations`（一次聚合 SQL 出最后一条 + 未读数）、`GET /message/with/{user_id}?before_id&after_id&limit`（**before_id 翻旧、after_id 拉新**）、`POST /message/send`（body `to_user_id, content`）、`POST /message/read/{user_id}`、`GET /message/unread-count`
+- 场馆（P5）：**前端直连高德 JS API，没有后端接口**。`utils/amap.js` 动态加载脚本（Key 走 `VITE_AMAP_KEY`），`AMap.PlaceSearch.searchNearBy` 搜周边 5 公里，`utils/geo.js` 的 `filterPois` 过滤掉公园内部小点
 - 上传：`POST /upload/image`（multipart，字段名 `file`，返回 `/api/uploads/xxx.jpg`）
 - 统计：`GET /llm/stats?days=1..30`、`GET /health`
 
@@ -111,6 +116,8 @@ docs/                答辩稿等，**已加入 .git/info/exclude，不进 git**
 11. **弹窗不要用 `<Transition>` 包**：`ConfirmDialog` 曾经因为 enter/leave 类打架卡在 `opacity: 0`（视觉白屏、v-if 摘不掉）。现在统一用 CSS keyframes 入场，新组件照这个写。
 12. **轮询只拉增量**：聊天页用当前最大 id 当 `after_id`，会话列表也是静默刷新。别每 3 秒重拉整页——`with` 接口的 `after_id` 就是为这个加的，删掉它等于轮询退化。
 13. **轮询必须能被关掉**：`onUnmounted` 里 `stopPolling()`（`clearInterval`）+ `removeEventListener('visibilitychange')`；定时器内部先判 `document.visibilityState === 'visible'`。漏一个就会在后台一直发请求。
+14. **高德 Key 只走环境变量**：`VITE_AMAP_KEY` / `VITE_AMAP_SECURITY` 在 `frontend/.env.local`（本地）和根 `.env`（Docker build args）。`.dockerignore` 排除了 `.env*`，所以**只改文件不重新 build 不会生效**。无 Key 时 `amap.js` 直接 reject，页面走降级卡，CI 才不会挂。
+15. **路由 state 不能塞 reactive Proxy**：`history.pushState` 做结构化克隆，Proxy 会导致克隆失败、退化整页跳转。传之前展开成普通对象（`{ ...place }`）。场馆详情页就是靠这条把 poi 数据带过去的。
 
 ---
 
@@ -124,6 +131,9 @@ docs/                答辩稿等，**已加入 .git/info/exclude，不进 git**
 - 社区 `/community`：动态流（发布弹窗、九宫格图、点赞、评论数、删除自己的）；详情 `/post/:id` 带评论列表；个人主页 `/u/:userId` 本人/他人共用，本人可改昵称、简介、头像
 - 「我的」页头像卡可进自己的主页，统计为：训练项目 / 本周完成 / 发布动态；菜单区有「消息」入口，带总未读角标（>99 显示 99+）
 - 私信（P4）：`/messages` 会话列表、`/messages/:userId` 聊天页，都不带底部 Tab；两个页面各自 3 秒轮询，切后台停、回来立即补一次；从主页「私信」按钮可直接进聊天页
+- 场馆（P5）：首页宫格「附近场馆」→ `/places` 列表（健身房/公园，5 公里内）→ `/places/:id` 详情（地图标记 + 预约按钮，**预约是占位，P6 接**）
+- 首页（P5）：顶部欢迎卡（问候 + 今日训练进度 + 开始）+ 8 宫格（今日训练/我的方案/方案市场/附近场馆/社区/消息/我的预约·灰/我的）+ 我的项目横滑
+- 全站视觉（P5）：`styles/main.css` 里一组 CSS 变量（`--radius-card` / `--shadow-card` / `--color-primary` / `--bg-page` 等），新组件一律用变量，不要写死颜色；`components/PageHeader.vue` 是统一标题栏
 - PWA：`public/manifest.webmanifest` + `sw.js`（只缓存外壳，不缓存 JS/CSS）+ `icons/`。nginx 对 `/sw.js` 设 `no-cache`
 - 我的页面「本周完成」只算当前项目，与首页数字保持一致
 
@@ -131,9 +141,11 @@ docs/                答辩稿等，**已加入 .git/info/exclude，不进 git**
 
 ## 7. 当前进度与下一步
 
-**已完成**：登录注册 + 图形验证码（懒触发风控）、项目 CRUD、SSE 流式对话、两阶段 RAG、结构化周计划、动作库与「怎么做」弹层、打卡、历史分页、LLM 成本统计、GitHub Actions CI、CI 镜像本地运行、底部 Tab + 首页 + 我的 + 协议页 + PWA（P1）；个人主页、发图文动态、动态流、点赞评论、图片上传（P2）；**P3 方案市场：发布 / 下架 / 市场列表 / 详情 / 解锁复制到自己项目，权限统一到 `services/access.py` 的 `assert_owner`，87 条测试**；**P4 关注 + 私信：关注/粉丝列表、主页关注按钮与计数、会话列表、聊天页（历史分页 + 增量拉取 + 标已读）、3 秒轮询、我的页总未读红点，103 条测试**。
+**已完成**：登录注册 + 图形验证码（懒触发风控）、项目 CRUD、SSE 流式对话、两阶段 RAG、结构化周计划、动作库与「怎么做」弹层、打卡、历史分页、LLM 成本统计、GitHub Actions CI、CI 镜像本地运行、底部 Tab + 首页 + 我的 + 协议页 + PWA（P1）；个人主页、发图文动态、动态流、点赞评论、图片上传（P2）；**P3 方案市场：发布 / 下架 / 市场列表 / 详情 / 解锁复制到自己项目，权限统一到 `services/access.py` 的 `assert_owner`，87 条测试**；**P4 关注 + 私信：关注/粉丝列表、主页关注按钮与计数、会话列表、聊天页（历史分页 + 增量拉取 + 标已读）、3 秒轮询、我的页总未读红点，103 条测试**；**P5 平台化：手机号验证码登录（演示码直接显示）、高德附近场馆（列表 + 详情 + 地图标记）、公园 POI 过滤、首页宫格化、全站视觉变量统一与 PageHeader，111 条测试**。
 
-**下一步（P5）**：地图找附近场馆（高德）+ Mock 验证码登录（验证码直接显示在页面上）。具体范围未与用户最终确认，见 `NEXT.md`。再往后 P6 收尾：测试补齐、README、答辩稿、`test_social.py` 断言 msg。
+**下一步（P6）**：场馆预约闭环（`booking` 表 + 3 个接口 + 我的预约页，把详情页那个占位的「预约」按钮接上）、视觉细节修补（详见 `NEXT.md` 里列的三处）、README 重写、`test_social.py` 补 msg 断言。再往后 P7 极简后台（用户看不到，排在最后）。答辩稿 `docs/答辩讲稿-终版.md` 还停在 P1 之前，需要单独重写。
+
+**已知缺口**：`user` 表没有 `phone` 字段，验证码登录靠 `u+后6位` 反推账号，两个手机号后六位相同会登进同一账号。演示碰不到，真上架必须补一列 `phone VARCHAR(20) UNIQUE`。
 
 **已确认的产品决策（别自己改回去）**
 
@@ -149,7 +161,7 @@ docs/                答辩稿等，**已加入 .git/info/exclude，不进 git**
 
 - 演示数据一律进 `sql/seed_demo.sql`，**不许手动点出来**，否则 `down -v` 就没了
 - 一批功能一个 commit，推上去等 CI 绿再开下一批
-- 后端新增接口要补 pytest（当前 103 条）
+- 后端新增接口要补 pytest（当前 111 条）
 - 响应式优先：主要使用场景是手机，CSS 断点参考 640 / 720 / 900
 - `docs/` 不进 git（答辩材料个人向）
 

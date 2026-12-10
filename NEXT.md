@@ -1,173 +1,138 @@
-# NEXT.md · 剩余工作清单与 P5 任务书
+# NEXT.md · 剩余工作清单与 P6 任务书
 
-> 更新时间：2026-12-09。P4 已完成（关注 + 私信，HEAD 见 `git log`）。
+> 更新时间：2026-12-10。P5 已完成并推送（`58f7b61`，CI run 48461279357 全绿）。
 > 本文件是给下一个接手的 AI 的任务书。先读 `AGENTS.md` 和 `CLAUDE.md`，再读这里。
 
 ---
 
-## 一、还剩哪些内容（按优先级）
+## 一、还剩哪些内容
 
 | 批次 | 内容 | 状态 |
 |---|---|---|
 | P1 | 底部 Tab、首页、我的、协议页、PWA | ✅ 完成 |
-| P2 | 个人主页、发图文动态、动态流、点赞评论、图片上传 | ✅ 完成 |
-| P3 | 方案市场：发布 / 下架 / 列表 / 详情 / 解锁复制、`assert_owner` 统一 | ✅ 完成（87 条测试） |
-| P4 | 关注 + 私信（3 秒轮询，不做 WebSocket） | ✅ 完成（103 条测试） |
-| **P5** | 地图找场馆（高德 JS API）、Mock 验证码登录、全站视觉统一（首页宫格化） | 待做，2~3 天 |
-| P6 | 场馆预约闭环、测试补断言、README 重写、答辩稿更新 | 待做 |
-| P7 | 极简后台（用户封禁 / 动态下架 / 成本看板）——用户看不到，排在最后 | 待定 |
+| P2 | 个人主页、发图文动态、动态流、点赞评论、图片上传 | ✅ 完成（84 条测试） |
+| P3 | 方案市场：发布 / 下架 / 列表 / 详情 / 解锁复制 | ✅ 完成（87 条测试） |
+| P4 | 关注 + 私信（3 秒轮询） | ✅ 完成（103 条测试） |
+| P5 | 验证码登录、高德附近场馆、首页宫格化、全站视觉统一 | ✅ 完成（111 条测试） |
+| **P6** | 预约闭环、`user.phone`、视觉细修、测试补断言、README | 待做，约 2 天 |
+| P7 | 极简后台（用户封禁 / 动态下架 / 成本看板），用户看不到 | 待定 |
+| —— | 答辩稿 `docs/答辩讲稿-终版.md` 重写 | 单独排，不是代码活 |
 
-### P6 预告：场馆预约（用户已确认"后面加"）
+### 加分项（P7 之后再考虑）
 
-现在**不做**，只需在 P5 的场馆详情页留好位置。真正做的时候是这四样：
-
-1. 表 `booking`：`id / user_id / place_id / place_name / place_address / place_lng / place_lat / booking_time / status / create_time`
-2. 接口：`POST /api/booking`、`GET /api/booking/mine`、`POST /api/booking/{id}/cancel`
-3. 页面：场馆详情页的「预约」按钮弹时间选择；「我的」加「我的预约」列表
-4. 状态：`待使用 → 已使用 / 已取消`。**不写定时任务**，进页面时按 `booking_time` 与当前时间比较算显示状态
-
-关键约束：场馆来自高德，本地没有场馆表，所以预约**必须把名称/地址/经纬度冗余存进 booking**，只存 poi id 的话 poi 一变记录就成空壳。
-
-### 加分项（P6/P7 之后再考虑，按性价比排序）
-
-1. **补齐产品闭环**：生成下周计划时，把"上周完成率 / 哪些动作没做 / 平均 RPE"喂进提示词（改 `services/plan_service.py`）。答辩最好讲的一点。
-2. **极简后台**：`user` 加 `role`，`/admin` 页做用户封禁、动态下架、`/llm/stats` 成本看板。半天。
-3. **Alembic 迁移**：现在靠 `create_all` + 手写 ALTER 脚本（`sql/migrations/`）。
-4. **验证码接口限流**：同 IP 每分钟 5 次。
-5. **知识库扩容**：现在只有 11 个片段，RAG 撑不住提问。
-6. **后端镜像瘦身**：1.35GB → 目标 400MB 内。
-7. **12 周计划**：目前只生成 1 周，"12 周"是名字不是能力。
-
-### 已知待核对
-
-- `ProjectListView.vue` 在 P2 删掉了 973 行，只确认页面可用，没逐行核对是否连带丢功能。
-- 答辩稿 `docs/答辩讲稿-终版.md` 停留在 P1 之前，缺 Tab/首页/PWA/社区/方案市场/关注私信。
-- `test_social.py` 只断言状态码，没断言 msg，文案退化测试抓不到（P6 补）。
+1. **补齐产品闭环**：生成下周计划时把"上周完成率 / 哪些动作没做"喂进提示词（改 `services/plan_service.py`），答辩最好讲。
+2. **Alembic 迁移**：现在靠 `create_all` + 手写 `sql/migrations/`。
+3. **知识库扩容**：只有 11 个片段。
+4. **后端镜像瘦身**：1.35GB → 400MB。
+5. **验证码接口限流 / 尝试次数限制**：同 IP 每分钟 5 次，同码最多试 5 次。
 
 ---
 
-## 二、P5 任务书
+## 二、P6 任务书
 
-目标：让用户能看到的每个页面都像一个"健康服务平台"，并且多两样能演示的东西——附近场馆地图、手机号验证码登录。**后台管理系统不在本轮范围**（那是 P7，用户看不到）。
+五块，**按顺序做，一块一停**。
 
-三块内容，**严格按这个顺序做，一次一步**。
+### 第 1 块：预约闭环（核心，先做这个）
 
-### 第 1 块：Mock 验证码登录（不依赖任何外部 Key，先做这个）
+**表 `booking`**（`models.py` + `sql/init.sql`，`create_all` 自动补建，另写 `sql/migrations/2026-12-10_p6_booking.sql`）：
 
-1. 表 `sms_code`（`models.py` + `sql/init.sql`，`create_all` 能自动补建）：
-   `id / phone(String 20) / code(String 6) / expire_at / used / create_time`，索引 `(phone, id)`
-2. `POST /api/user/send-code`（body `phone`）：
-   - 校验手机号格式（11 位、1 开头），不对返回 400「手机号格式不正确」
-   - 同手机号 60 秒内重复请求返回 429「发送太频繁，请稍后再试」
-   - 生成 6 位随机码，`expire_at = now + 5min`
-   - **不接真实短信**，直接把码放在响应里返回 `data.code`，并附 `data.tip = "演示环境，验证码直接显示"`
-3. `POST /api/user/login-by-code`（body `phone, code`）：
-   - 码错 400「验证码不正确」、过期 400「验证码已过期」、已用过 400「验证码已失效」
-   - 手机号不存在则自动注册：`username = "u" + 手机号后 6 位`，`user_profile.nickname` 同 username
-   - 返回结构与普通登录一致：`data.token / user_id / username`
-   - 校验通过后把 `used` 置 1
-4. 前端 `LoginView` 加分段「密码登录 / 验证码登录」：
-   - 验证码模式：手机号输入 → 「获取验证码」按钮（点击后 60 秒倒计时禁用）→ 拿到码后**在按钮下方显示一行小字「演示验证码：123456」**，旁边标注「演示环境，未接短信」
-   - 提交走 `login-by-code`，成功后和普通登录一样存 `fitness_token` 并跳首页
-5. 测试 `tests/test_login_code.py`（至少 7 条）：发码成功、格式错误 400、60 秒重发 429、码错 400、过期 400、新手机号自动注册、老手机号直接登录、码只能用一次。
+```
+id, user_id, place_id(String 64), place_name, place_address,
+place_lng(Float), place_lat(Float), booking_time(DateTime),
+status(String 16) 默认 'pending', remark(String 100) 可空, create_time
+索引 (user_id, id)
+```
 
-### 第 2 块：附近场馆（高德 JS API，**只用一个 Key，后端不改**）
+**场馆来自高德、本地没有场馆表，所以名称/地址/经纬度必须冗余存进来**，只存 poi id 的话 poi 一变记录就成了空壳。
 
-已拿到的凭据（用户已在控制台创建，绑定服务 = Web端）：
-- Key 与安全密钥**已经写进本机 `frontend/.env.local` 和根目录 `.env`**，变量名 `VITE_AMAP_KEY` / `VITE_AMAP_SECURITY`
-- **`NEXT.md` 会进 git，所以这里不写明文 Key。需要取值就读上面两个文件，不要打印到控制台或写进代码。**
+**接口（新建 `routers/booking.py`）**
 
-**为什么不用后端代理**：JS API 自带 `AMap.PlaceSearch` 插件，能在浏览器里直接搜附近 POI，后端一行不用改。代价是 Key 进前端 bundle，演示项目可接受（JS API 的 Key 本来就设计成前端使用，配合安全密钥）。
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | `/api/booking` | body：`place_id, place_name, place_address, place_lng, place_lat, booking_time, remark`；`booking_time` 必须晚于当前时间（早于则 400「预约时间已过」）；同一用户同一场馆同一天只能有一条 `pending`，冲突 409「这天已经约过了」 |
+| GET | `/api/booking/mine` | `before_id + limit`，返回时**按 booking_time 与当前时间算显示状态**：`pending` 且时间已过 → 返回 `status = 'finished'`，不要写库、不要定时任务 |
+| POST | `/api/booking/{id}/cancel` | 只能取消自己的、只能取消 `pending`，否则 404 / 400「只有待使用的预约可以取消」 |
 
-**注入 Key（这里最容易只做一半，两处都要）**：
+**前端**
 
-1. 本地 dev：`frontend/.env.local`（已由我填好真实 Key，`.gitignore` 已覆盖）
-   ```
-   VITE_AMAP_KEY=<真实值，见本机文件>
-   VITE_AMAP_SECURITY=<真实值，见本机文件>
-   ```
-2. Docker 构建：`frontend/.dockerignore` 排除了 `.env*`，所以镜像里读不到，必须走 build args：
-   - `frontend/Dockerfile`：在 `RUN npm run build` 之前加
-     ```
-     ARG VITE_AMAP_KEY=""
-     ARG VITE_AMAP_SECURITY=""
-     ENV VITE_AMAP_KEY=$VITE_AMAP_KEY
-     ENV VITE_AMAP_SECURITY=$VITE_AMAP_SECURITY
-     ```
-   - 根目录 `docker-compose.yml` 的 frontend.build 加 `args: { VITE_AMAP_KEY: "${VITE_AMAP_KEY:-}", VITE_AMAP_SECURITY: "${VITE_AMAP_SECURITY:-}" }`
-   - 根目录 `.env`（已 gitignore）加两行同名变量
-   - `frontend/.env.example` 加两个空占位名并注释说明
-3. **无 Key 必须能跑**：CI 里没有 Key。用动态加载——先判 `import.meta.env.VITE_AMAP_KEY`，为空就不加载脚本，页面显示「地图未配置」提示卡，**不能白屏、不能构建失败**。
+1. `PlaceDetailView` 的「预约」按钮接上：点击弹出时间选择（`<input type="datetime-local">`，最小值为当前时间 + 30 分钟），加一个可选备注输入（≤100 字），确认后调 `POST /api/booking`。成功 toast「预约成功」并把按钮变成「已预约」不可点（页面内状态即可，刷新后按接口返回为准）。
+2. 新增 `/booking` 页（`BookingView.vue`，不带底部 Tab）：「我的预约」列表，卡片显示场馆名、地址、预约时间、状态标签（待使用 / 已使用 / 已取消）；待使用的有「取消」按钮（二次确认）。空态「还没有预约，去附近场馆看看」+ 跳 `/places` 的按钮。
+3. 首页宫格「我的预约」从灰色占位改成真入口；「我的」页菜单也加一行「我的预约」。
+4. 路由 `/booking`，requiresAuth，不加 meta.tab。
 
-**页面**：
+**测试 `tests/test_booking.py`**：创建成功、时间早于当前 400、同日重复 409、我的列表分页、别人的预约取消 404、已取消的再取消 400、过期显示为 finished。**断言 msg 不只断言状态码。**
 
-1. 新路由 `/places`（不带底部 Tab）：`PlacesView.vue`
-   - 顶部两个 chip：健身房 / 公园（默认健身房）
-   - 列表项：名称、类型、距离（`800m` / `1.2km`）、地址
-   - 定位用 `navigator.geolocation`；拒绝授权或超时，回落到石家庄中心 `38.0428, 114.5149`，顶部一行提示「已使用默认位置」
-   - 地图用 JS API 简易地图 + 标点，**不做自定义样式、不做路线规划、不做街景**
-2. 新路由 `/places/:id`（不带 Tab）：`PlaceDetailView.vue`
-   - 接收列表页传来的完整 poi 对象（名称 / 地址 / 经纬度 / 类型 / 距离）**存在路由 state 或 query，不要只传 id**（高德没有本地库，id 查不回来）
-   - 上半屏地图（一个标记），下半屏场馆信息
-   - 底部一个「预约」按钮：**本轮只做占位**——点击弹 toast「演示环境，预约功能即将上线」，代码里留注释 `// P6: 接 POST /api/booking，字段见 NEXT.md`
-3. 首页宫格加「附近场馆」入口，跳 `/places`
+### 第 2 块：给 user 补 phone 字段
 
-**测试**：这块不打网络请求，写接口测试意义不大。改为前端手动验收（见下面清单）。如果坚持要测试，只测纯函数：`formatDistance(meters)` → `800m` / `1.2km`。
+- `models.py` 与 `init.sql` 给 `user` 加 `phone VARCHAR(20) UNIQUE NULL`
+- `login-by-code` 改成按 `phone` 查用户：查到直接登录；查不到则创建用户并写入 phone（`username` 仍用 `u + 后6位`，若撞名就加随机后缀）
+- 手工迁移脚本 `sql/migrations/2026-12-10_p6_user_phone.sql`，在运行库执行并把已有 `u` 开头的演示账号的 phone 留空（NULL 不参与唯一约束冲突）
+- 补两条测试：同一手机号二次登录不重复建号、phone 唯一
 
-### 第 3 块：全站视觉统一（不写新功能，但决定第一眼印象）
+### 第 3 块：视觉细节修补（走查时记下的问题）
 
-1. 首页 `HomeView`：顶部改成**欢迎卡**形态——一句问候 + 昵称 + 今天的训练状态，绿色系渐变背景、大圆角；下面一排**宫格入口**（8 个，两行四列）：今日训练 / 我的方案 / 方案市场 / 附近场馆 / 社区 / 我的预约（灰掉，标「即将上线」）/ 打卡记录 / 消息
-2. 统一各页标题栏：`/places`、`/messages`、`/community`、`/me` 用同一套顶部样式（左侧返回或标题、右侧操作），间距和字号一致
-3. 统一卡片：白底、`border-radius: 16px`、浅阴影，全站沿用同一组变量；颜色只用一个主色（现有绿色）不新增色系
-4. 底部 Tab 不动，仍是四个
+1. **首页下方大留白**：375×812 下「我的项目」到 TabBar 之间空出约 200px。加一块「最新动态」预览（取 `/post/list?limit=2`，两张精简卡片，点进动态详情），或加一张「今日建议」卡。二选一，不要都加。
+2. **欢迎卡文字断行**：「今天：上肢与核心自重训练 · 已完成 0/5」在 375 下 `0/5` 被挤到第二行。缩短文案为「今天：上肢与核心 · 0/5」，或把进度做成右侧小环/小胶囊。
+3. **场馆详情页中间留白**：信息卡下方到固定底栏之间大片空白。补两块内容：营业时间/电话（高德 poi 有 `tel` 就显示，没有就显示「暂无」）+ 一行「距你 97m · 运动场馆」；或者放一个「周边场馆」横滑（复用列表数据，最多 3 个）。
+4. **详情页底部栏与卡片重复显示距离**：底栏左边改成「营业中 / 暂无营业信息」，距离只留在卡片里。
+5. **地图标记不明显**：默认蓝点太小，换成 32px 的自定义 marker（简单圆形 + 主色描边即可，不要找图片素材）。
 
-**不要做的事**：不引入 UI 组件库、不做深色模式、不做骨架屏以外的加载动画、不重写已有的社区/方案市场页面逻辑（只调样式）。
+### 第 4 块：测试补断言
+
+- `test_social.py` 现在只断言状态码，补上对 `msg` 的断言（删动态、删评论、关注自己、私信发给自己这几条）
+- 跑全量，目标 **≥ 125 passed**
+
+### 第 5 块：README 重写
+
+- 项目定位改成「AI 健身教练 + 本地运动场馆服务」，功能列表按 P1–P6 分组
+- 加一张架构图（mermaid，别贴图片）：浏览器 → nginx(frontend) → FastAPI → MySQL / Chroma；外部依赖 高德 JS API、LLM API
+- 本地启动三步：`.env` 准备（列出要填的变量名，**不写真实值**）→ `docker compose up -d --build` → 打开 8081 / 演示账号
+- 演示账号表：demo / kai / lin，统一 `FitDemo2026!`
+- 已知限制一节：支付是死的、短信是演示码、私信用轮询、12 周计划实际只生成 1 周
 
 ### 验收清单
 
-1. `pytest` ≥ 110 passed，`npm run build` 成功，三容器 healthy
-2. 登录页切「验证码登录」→ 输入手机号 → 拿到码 → 用码登录成功；退出再登一次，同一个码提示已失效；连点两次「获取验证码」，第二次提示频繁
-3. 首页点「附近场馆」→ 列表出现健身房和距离 → 切「公园」列表变化 → 点一个场馆进详情，地图上有标记
-4. 详情页点「预约」→ 弹「演示环境，预约功能即将上线」
-5. `docker compose build frontend && up -d frontend` 后，**8081 端口上地图也能正常显示**（证明 build args 通了，这是最容易漏的一步）
-6. 临时删掉根 `.env` 里的 `VITE_AMAP_KEY` 重新 build，页面显示「地图未配置」而不是白屏；恢复后再 build 一次
-7. 一条 commit 推上去，CI 绿（CI 无 Key，重点确认构建通过）
+1. `pytest` ≥ 125 passed，`npm run build` 成功，三容器 healthy
+2. 场馆详情点「预约」→ 选时间 → 提交成功 → 「我的预约」能看到这条，状态「待使用」
+3. 同一个场馆同一天再约一次 → 提示「这天已经约过了」
+4. 「我的预约」取消 → 二次确认后状态变「已取消」；已取消的再点没有取消按钮
+5. 演示账号 demo 用验证码登录时，因为 demo 的 phone 是空的，会创建一个新账号——这一点要跟用户说明，演示时不要用 demo 的手机号登录，否则会看到"空账号"
+6. 375 宽度逐页扫：首页、/places、/places/:id、/booking、/messages、/me 都无横向溢出、无大块留白
+7. 一条 commit 推上去，CI 绿
 
 ---
 
 ## 三、给下一个 AI 的开场提示词（复制这段）
 
 ```text
-项目在 C:\Users\Lenovo\fitness-platform（AI 健身教练 + 社区 + 私信，FastAPI + Vue3 + MySQL + ChromaDB）。
-P1–P4 已完成：底部 Tab/首页/我的/协议/PWA、个人主页+社区动态、方案市场、关注+私信（3 秒轮询）。
+项目在 C:\Users\Lenovo\fitness-platform（AI 健身教练 + 社区 + 私信 + 附近场馆，FastAPI + Vue3 + MySQL + ChromaDB）。
+P1–P5 已完成并推送，当前要做 P6。
 
-第一步：完整读这三个文件，读完先不要改任何代码，用 10 行以内复述你理解的项目现状和下一步任务：
-- AGENTS.md（项目地图 + 13 条"别踩坏的地方"）
-- CLAUDE.md（工作约束：一次只做一步、WSL 跑 docker、/mnt/c 上的三种 git 陷阱）
-- NEXT.md（剩余清单 + P5 任务书）
+第一步：完整读这三个文件，读完不要改代码，用 10 行以内复述现状和下一步任务：
+- AGENTS.md（项目地图 + 15 条"别踩坏的地方"）
+- CLAUDE.md（工作约束 + /mnt/c 上的三种 git 陷阱）
+- NEXT.md（P6 任务书）
 
 第二步：确认环境。
 wsl.exe -d Ubuntu-24.04 -- bash -lc "cd /mnt/c/Users/Lenovo/fitness-platform && docker compose ps"
-三个容器：fitness-mysql(3308) / fitness-backend(8001) / fitness-frontend(8081)
 cd /c/Users/Lenovo/fitness-platform/backend && ./.venv/Scripts/python.exe -m pytest tests -q
-基线应为 103 passed。不一致就先停下来查原因，不要继续。
+基线：111 passed。不一致就停下查原因。
 
-第三步：做 P5，严格按这个顺序，每完成一小项停下来发我 git diff --stat：
-1. sms_code 表 + send-code / login-by-code 两个接口 + tests/test_login_code.py
-2. 登录页加「验证码登录」分段 + 60 秒倒计时 + 页面上显示演示验证码
-3. 高德 JS API 接入：Key 走 .env.local（本地）和 Docker build args（镜像，两处都要写），无 Key 时降级提示不白屏
-4. /places 场馆列表页（健身房/公园切换、距离、定位回落默认坐标）
-5. /places/:id 详情页（地图标记 + 预约按钮占位，完整 poi 对象用路由 state 传，不要只传 id）
-6. 首页宫格化 + 全站标题栏/卡片视觉统一
-7. 按 NEXT.md 的验收清单逐条验证（特别注意第 5、6 条：Docker 里地图能用、无 Key 不白屏），提交推送等 CI 绿
+第三步：按 NEXT.md 的 P6 任务书做，一块一停：
+1. booking 表 + 三个接口 + 前端预约弹窗与 /booking 页 + tests/test_booking.py
+2. user 加 phone 字段，login-by-code 改按 phone 查
+3. 视觉五处修补（首页留白、欢迎卡断行、详情页留白、底栏重复距离、地图标记）
+4. test_social.py 补 msg 断言
+5. README 重写
 
 约束：
 - 不做教练/用户身份区分，不接真实支付、真实短信、第三方登录
 - 不引入 Redis / Celery / WebSocket / UI 组件库 / 深色模式
-- 不新增第 5 个 Tab，后台管理系统不做（那是后面的 P7）
-- 弹窗不要用 <Transition> 包，用 CSS keyframes
-- 轮询只拉增量、离开页面必须 clearInterval（P4 已定的写法，别改回去）
-- 地图 Key 绝不能写进代码里，也不能出现在 commit 中
+- 不新增第 5 个 Tab
+- 弹窗不用 <Transition>，用 CSS keyframes
+- 轮询只拉增量、离开页面必须 clearInterval
+- 路由 state 不能塞 reactive Proxy，传之前展开成普通对象
+- 高德 Key 只走环境变量，改完必须 docker compose build frontend 才生效
 - 演示数据一律写进 sql/seed_demo.sql
 - 一次只做一步，报错先说明原因再改，不要猜着重试
 - 我编程基础弱，每步用一句话说清"改了什么、为什么"
@@ -177,4 +142,4 @@ cd /c/Users/Lenovo/fitness-platform/backend && ./.venv/Scripts/python.exe -m pyt
 
 ## 四、如果上下文快满了
 
-让新模型把最新的「当前进度 / 接口 / 表」三节写回 `AGENTS.md`，然后在新会话里重读三个文件。项目地图永远在仓库里，不依赖对话记忆。
+让新模型把最新的「当前进度 / 接口 / 表」三节写回 `AGENTS.md`，然后在新会话里重读三个文件。项目地图永远在仓库里。
