@@ -34,6 +34,17 @@ WSL 通过 9p 挂载访问 Windows 盘时，git 的 stat 缓存和 diff 读文�
 
 3. **假未暂存**：`git status` 一直显示某文件 `M`（甚至 `git diff --stat` 显示删了几十行），但 `sha1sum` 对比 `/tmp` 副本和 `git show HEAD:文件` 完全一致。这种情况下**不要 commit**——一提交就会真的把内容删掉。确认一致后直接放着，或者 `git update-index --refresh`，别去"修"。（2026-12-09 在 `sql/seed_demo.sql` 上出现过，P4 seed 那段 25 行被反复误报为已删除。）
 
+4. **空白填充的坏 blob（最阴的一种）**：改动是在 **Windows 侧** 写的（PowerShell、记事本、VS Code 直接保存到 `C:\...`），然后 WSL 里 `git add`。git 通过 9p 读到的内容可能被填成空白，**文件大小一样**，`git diff --stat` 只显示 `1 insertion(+)`，看起来提交成功了，实际提交进去的是空白。
+   **判据**：`git show HEAD:文件 > /tmp/h.sql`，再 `sha1sum /tmp/h.sql` 和 `sha1sum`（工作区副本），**不一致就是坏了**；或直接 `grep` 你刚加的关键字，找不到就是没进去。
+   **正确写法**（已用两次验证有效）：
+   ```bash
+   cp 文件 /tmp/x.fix            # 先把工作区内容读成 Linux 侧副本
+   BLOB=$(git hash-object -w /tmp/x.fix)
+   git update-index --cacheinfo 100644,$BLOB,原路径
+   git commit -m "..."
+   ```
+   提交后必须再 `git show HEAD:文件 | sha1sum` 复核一次，一致才算完成。（2026-12-10 在 `sql/seed_demo.sql` 的 P6 预约段上出现过，第一次提交只进去 1 行。）
+
 ## 绝对不要做的事
 
 - 不要做教练/用户身份区分（已否决）
