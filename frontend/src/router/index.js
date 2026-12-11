@@ -44,7 +44,7 @@ const routes = [
     path: '/places',
     name: 'places',
     component: () => import('../views/PlacesView.vue'),
-    meta: { requiresAuth: true }
+    meta: { requiresAuth: true, tab: true }
   },
   {
     path: '/places/:id',
@@ -56,7 +56,7 @@ const routes = [
     path: '/booking',
     name: 'booking',
     component: () => import('../views/BookingView.vue'),
-    meta: { requiresAuth: true }
+    meta: { requiresAuth: true, tab: true }
   },
   {
     path: '/community',

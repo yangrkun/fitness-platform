@@ -106,7 +106,7 @@ async function submitBooking() {
     })
     booked.value = true
     bookingOpen.value = false
-    toast.success('预约成功')
+    toast.success('预约成功，可在「场地 · 我的预约」查看')
   } catch (error) {
     bookingError.value = error.message || '预约失败，请稍后重试'
   } finally {

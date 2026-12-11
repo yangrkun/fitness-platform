@@ -104,9 +104,7 @@ const gridItems = computed(() => {
       label: '我的方案',
       icon: '📋',
       to: { name: 'coach', query: { tab: 'mine' } }
-    },
-    { key: 'places', label: '附近场馆', icon: '📍', to: { name: 'places' } },
-    { key: 'booking', label: '我的预约', icon: '📅', to: { name: 'booking' } }
+    }
   ]
   if (projects.value.length) {
     items.unshift({
@@ -254,7 +252,7 @@ onMounted(() => {
         <span class="create-hero-arrow">→</span>
       </button>
 
-      <section :class="['entry-grid', { three: !projects.length }]">
+      <section class="entry-grid">
         <template v-for="item in gridItems" :key="item.key">
           <button
             v-if="item.action === 'create'"
@@ -716,13 +714,9 @@ onMounted(() => {
 
 .entry-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
   margin-top: 14px;
-}
-
-.entry-grid.three {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .entry-item {

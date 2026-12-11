@@ -8,15 +8,16 @@ const tabs = [
   { key: 'community', label: '社区', to: { name: 'community' } },
   { key: 'messages', label: '消息', to: { name: 'messages' } },
   { key: 'home', label: '首页', to: { name: 'home' }, center: true },
-  { key: 'shop', label: '方案', to: { name: 'coach', query: { tab: 'market' } } },
+  { key: 'places', label: '场地', to: { name: 'places' } },
   { key: 'profile', label: '我的', to: { name: 'profile' } }
 ]
 
 const activeKey = computed(() => {
   if (route.name === 'community') return 'community'
   if (route.name === 'messages') return 'messages'
-  // 项目列表和教练页都属于「商城」这一格
-  if (route.name === 'coach' || route.name === 'projects') return 'shop'
+  if (['places', 'placeDetail', 'booking'].includes(route.name)) return 'places'
+  // 教练页和项目列表不占 Tab，不高亮任何一格
+  if (route.name === 'coach' || route.name === 'projects') return ''
   if (route.name === 'profile') return 'profile'
   return 'home'
 })
@@ -54,9 +55,14 @@ const activeKey = computed(() => {
               stroke-linejoin="round"
             />
           </svg>
-          <svg v-else-if="tab.key === 'shop'" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path d="M5 8h14l-1.1 11.2a1.4 1.4 0 0 1-1.4 1.3H7.5a1.4 1.4 0 0 1-1.4-1.3L5 8Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" />
-            <path d="M9 8V6a3 3 0 0 1 6 0v2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+          <svg v-else-if="tab.key === 'places'" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path
+              d="M12 21c3.6-4.2 6-7.4 6-10a6 6 0 1 0-12 0c0 2.6 2.4 5.8 6 10Z"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linejoin="round"
+            />
+            <circle cx="12" cy="11" r="2.2" stroke="currentColor" stroke-width="1.7" />
           </svg>
           <svg v-else viewBox="0 0 24 24" fill="none" aria-hidden="true">
             <circle cx="12" cy="8.2" r="3.4" stroke="currentColor" stroke-width="1.7" />

@@ -13,6 +13,15 @@ const router = useRouter()
 const toast = useToast()
 
 // 方案 Tab 带 ?tab=market 进来落在方案广场；其余情况默认我的方案
+function goBack() {
+  // 方案广场不再占底部 Tab，从首页宫格进来要给一条回得去的路
+  if (window.history.state && window.history.state.back) {
+    router.back()
+  } else {
+    router.replace({ name: 'home' })
+  }
+}
+
 const activeTab = ref(route.query.tab === 'market' ? 'market' : 'my')
 
 watch(
@@ -190,6 +199,11 @@ async function confirmUnpublish() {
   <div class="coach-page">
     <header class="coach-top">
       <div class="container">
+        <button class="icon-btn coach-back" type="button" aria-label="返回" @click="goBack">
+          <svg width="18" height="18" viewBox="0 0 20 20" fill="none">
+            <path d="M12 4 6 10l6 6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </button>
         <p class="eyebrow">PLANS</p>
         <h1>方案广场</h1>
         <p class="coach-sub">公开的周计划，一键复制到自己项目</p>
@@ -380,6 +394,11 @@ async function confirmUnpublish() {
 
 .coach-top {
   padding: 26px 0 14px;
+}
+
+.coach-back {
+  margin-bottom: 6px;
+  color: var(--ink-2);
 }
 
 .coach-top h1 {

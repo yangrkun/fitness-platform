@@ -33,10 +33,6 @@ let disposed = false
 const MARKER_HTML =
   '<div style="width:32px;height:32px;box-sizing:border-box;border-radius:50%;background:#17694a;border:3px solid #ffffff;box-shadow:0 2px 8px rgba(12,61,42,0.35);display:flex;align-items:center;justify-content:center;"><span style="width:8px;height:8px;border-radius:50%;background:#ffffff;"></span></div>'
 
-function back() {
-  router.push({ name: 'home' })
-}
-
 function updateMapCenter() {
   if (!map || !marker) return
   const center = [location.value.lng, location.value.lat]
@@ -199,7 +195,17 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="places-page">
-    <PageHeader title="附近场馆" back @back="back" />
+    <PageHeader title="场地">
+      <template #actions>
+        <button
+          class="btn btn-ghost btn-sm"
+          type="button"
+          @click="router.push({ name: 'booking' })"
+        >
+          我的预约
+        </button>
+      </template>
+    </PageHeader>
 
     <main v-if="mapStatus === 'missing'" class="container places-main">
       <p class="eyebrow">PLACES</p>
