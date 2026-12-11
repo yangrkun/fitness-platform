@@ -1,8 +1,12 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
+import { getUnreadCount } from '../api'
+
 const route = useRoute()
+const unreadCount = ref(0)
+let unreadTimer = null
 
 const tabs = [
   { key: 'community', label: '社区', to: { name: 'community' } },
@@ -20,6 +24,56 @@ const activeKey = computed(() => {
   if (route.name === 'coach' || route.name === 'projects') return ''
   if (route.name === 'profile') return 'profile'
   return 'home'
+})
+
+async function loadUnread() {
+  if (!localStorage.getItem('fitness_token')) {
+    unreadCount.value = 0
+    return
+  }
+  try {
+    const data = await getUnreadCount()
+    unreadCount.value = Number(data.unread_count) || 0
+  } catch {
+    // 未读角标失败不影响导航
+  }
+}
+
+function stopUnreadPolling() {
+  if (unreadTimer) {
+    clearInterval(unreadTimer)
+    unreadTimer = null
+  }
+}
+
+function startUnreadPolling() {
+  stopUnreadPolling()
+  unreadTimer = setInterval(() => {
+    if (document.visibilityState !== 'visible') return
+    loadUnread()
+  }, 30000)
+}
+
+function handleVisibility() {
+  if (document.visibilityState === 'visible') {
+    loadUnread()
+    startUnreadPolling()
+  } else {
+    stopUnreadPolling()
+  }
+}
+
+watch(() => route.fullPath, loadUnread)
+
+onMounted(() => {
+  loadUnread()
+  startUnreadPolling()
+  document.addEventListener('visibilitychange', handleVisibility)
+})
+
+onUnmounted(() => {
+  stopUnreadPolling()
+  document.removeEventListener('visibilitychange', handleVisibility)
 })
 </script>
 
@@ -70,6 +124,12 @@ const activeKey = computed(() => {
           </svg>
         </span>
         <span class="tab-label">{{ tab.label }}</span>
+        <span
+          v-if="tab.key === 'messages' && unreadCount > 0"
+          class="tab-badge"
+        >
+          {{ unreadCount > 99 ? '99+' : unreadCount }}
+        </span>
       </router-link>
     </div>
   </nav>
@@ -96,6 +156,7 @@ const activeKey = computed(() => {
 }
 
 .tab-item {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -109,6 +170,24 @@ const activeKey = computed(() => {
   font-weight: 700;
   letter-spacing: 0.02em;
   transition: color 0.18s ease;
+}
+
+.tab-badge {
+  position: absolute;
+  top: 2px;
+  left: calc(50% + 12px);
+  display: grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--danger);
+  color: #ffffff;
+  font-size: 9.5px;
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
 }
 
 .tab-icon {

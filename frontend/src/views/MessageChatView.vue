@@ -27,6 +27,8 @@ const loading = ref(true)
 const loadingMore = ref(false)
 const hasMore = ref(false)
 const sending = ref(false)
+// 初始页面在顶部时也会触发 scroll，先别让它误触发「加载更早」
+const ready = ref(false)
 
 let pollTimer = null
 
@@ -73,8 +75,6 @@ async function loadHistory() {
     const data = await getMessagesWith(partnerId.value, { limit: 20 })
     messages.value = data.items.slice().reverse()
     hasMore.value = data.has_more
-    await nextTick()
-    scrollToBottom()
     readDirectMessages(partnerId.value).catch(() => {})
   } catch (error) {
     toast.error(error.message || '消息加载失败')
@@ -153,6 +153,7 @@ function handleVisibility() {
 }
 
 function onScroll() {
+  if (!ready.value || loading.value) return
   if (window.scrollY <= 24) loadMore()
 }
 
@@ -202,7 +203,12 @@ function goBack(fallback) {
 }
 
 async function start() {
+  ready.value = false
   await Promise.all([loadPartner(), loadHistory()])
+  // loading 结束后才真正渲染消息列表，此时再置底
+  await nextTick()
+  scrollToBottom()
+  ready.value = true
 }
 
 onMounted(() => {
@@ -238,7 +244,12 @@ watch(partnerId, () => {
           :size="36"
         />
         <div class="chat-head-text">
-          <strong>{{ partnerName }}</strong>
+          <router-link
+            :to="{ name: 'user', params: { userId: partnerId } }"
+            class="chat-name"
+          >
+            <strong>{{ partnerName }}</strong>
+          </router-link>
           <span>私信</span>
         </div>
       </div>
@@ -327,7 +338,18 @@ watch(partnerId, () => {
   min-width: 0;
 }
 
+.chat-name {
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+}
+
+.chat-name:hover strong {
+  color: var(--brand);
+}
+
 .chat-head-text strong {
+  display: block;
   overflow: hidden;
   font-size: 14.5px;
   font-weight: 800;

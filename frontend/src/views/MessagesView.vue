@@ -6,7 +6,7 @@ import PageHeader from '../components/PageHeader.vue'
 import UserAvatar from '../components/UserAvatar.vue'
 import { getMessageConversations } from '../api'
 import { useToast } from '../composables/useToast'
-import { fxChatTime } from '../utils/time'
+import { fxConversationTime } from '../utils/time'
 
 const router = useRouter()
 const toast = useToast()
@@ -100,8 +100,8 @@ onUnmounted(() => {
           <UserAvatar :name="item.nickname" :src="item.avatar" :size="48" />
           <div class="conversation-body">
             <div class="conversation-line">
-              <strong>{{ item.nickname }}</strong>
-              <time>{{ fxChatTime(item.last_time) }}</time>
+              <strong :class="{ unread: item.unread_count > 0 }">{{ item.nickname }}</strong>
+              <time>{{ fxConversationTime(item.last_time) }}</time>
             </div>
             <p class="last-message">{{ item.last_message || '还没有消息' }}</p>
           </div>
@@ -114,9 +114,9 @@ onUnmounted(() => {
       <section v-else-if="!loadFailed" class="empty-conversations">
         <div class="empty-art">✉</div>
         <h2>还没有私信</h2>
-        <p>去别人的主页找他聊聊</p>
+        <p>去社区找个人聊聊</p>
         <router-link class="btn btn-primary btn-sm" :to="{ name: 'community' }">
-          去社区看看
+          去社区
         </router-link>
       </section>
 
@@ -213,8 +213,13 @@ onUnmounted(() => {
 .conversation-line strong {
   overflow: hidden;
   font-size: 14.5px;
+  font-weight: 800;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.conversation-line strong.unread {
+  font-weight: 900;
 }
 
 .conversation-line time {

@@ -148,6 +148,9 @@ docs/                答辩稿等，**已加入 .git/info/exclude，不进 git**
 - 社区 `/community`：动态流（发布弹窗、九宫格图、点赞、评论数、删除自己的）；详情 `/post/:id` 带评论列表；个人主页 `/u/:userId` 本人/他人共用，本人可改昵称、简介、头像
 - 「我的」页头像卡可进自己的主页，统计为：训练项目 / 本周完成 / 发布动态
 - 私信（P4）：`/messages` 会话列表、`/messages/:userId` 聊天页；两个页面各自 3 秒轮询，切后台停、回来立即补一次；从主页「私信」按钮可直接进聊天页
+  - 底部「消息」Tab 带未读红点，取 `GET /api/message/unread-count`，30 秒轮询、切后台停、>99 显示 `99+`
+  - 会话列表时间走 `utils/time.js` 的 `fxConversationTime`（刚刚 / X 分钟前 / HH:mm / 昨天 HH:mm / MM-DD）
+  - 聊天页进入即置底，顶部点昵称进 `/u/:userId`
 - 场地（P5）：底部 Tab「场地」→ `/places` 列表（健身房/公园，5 公里内，页头右上「我的预约」）→ `/places/:id` 详情（地图标记 + 预约弹窗 + 营业信息卡）
 - 预约（P6）：详情页「预约」→ 选日期时间 → 提交 → 场地页右上「我的预约」或我的页进 `/booking` 看列表，可取消
 - 全站视觉（P5）：`styles/main.css` 里一组 CSS 变量（`--radius-card` / `--shadow-card` / `--color-primary` / `--bg-page` 等），新组件一律用变量，不要写死颜色；`components/PageHeader.vue` 是统一标题栏
