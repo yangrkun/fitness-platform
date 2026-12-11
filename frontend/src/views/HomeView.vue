@@ -54,6 +54,10 @@ const today = localDateOnly()
 const weekStart = formatDateOnly(getMonday(today))
 const todayIndex = (today.getDay() + 6) % 7
 
+const RING_RADIUS = 34
+const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS
+const QUICK_QUESTIONS = ['今天练什么', '动作怎么做才标准', '这周练得怎么样']
+
 const username = computed(() => auth.username || '训练者')
 const displayName = computed(() => profile.value?.nickname || username.value)
 const userInitial = computed(() => displayName.value.slice(0, 1).toUpperCase())
@@ -96,6 +100,112 @@ const todayProgress = computed(() => {
   if (!todayDay.value || todayDay.value.is_rest) return ''
   return `${todayStats.value.completed}/${todayStats.value.total}`
 })
+
+const todayPart = computed(
+  () => todayDay.value?.focus || todayDay.value?.title || todayDay.value?.part || ''
+)
+
+const todayMinutes = computed(() => {
+  const count = todayItems.value.length
+  return count ? Math.round((count * 8) / 5) * 5 : 0
+})
+
+/** 与「我的」页一致：只统计当前项目本周非休息日的动作。 */
+const weekStats = computed(() => {
+  if (!plan.value) return { done: 0, total: 0, rate: 0, activeDays: 0 }
+  let done = 0
+  let total = 0
+  let activeDays = 0
+  for (const day of plan.value.days) {
+    if (day.is_rest) continue
+    let dayDone = false
+    for (const item of day.items || []) {
+      total += 1
+      if (item.completed) {
+        done += 1
+        dayDone = true
+      }
+    }
+    if (dayDone) activeDays += 1
+  }
+  return { done, total, rate: total ? done / total : 0, activeDays }
+})
+
+const weekSummary = computed(() => {
+  const { done, total, activeDays } = weekStats.value
+  if (!total) return '本周还没有安排'
+  if (streakDays.value > 0) return `本周完成 ${done}/${total} 个动作 · 连续 ${streakDays.value} 天`
+  return `本周完成 ${done}/${total} 个动作 · ${activeDays} 天有训练`
+})
+
+const weekRingOffset = computed(
+  () => RING_CIRCUMFERENCE * (1 - weekStats.value.rate)
+)
+
+const suggestedPart = computed(() => {
+  const day = todayDay.value
+  if (day && !day.is_rest && (day.focus || day.title)) {
+    return day.focus || day.title
+  }
+  const next =
+    plan.value?.days.find(
+      (item) => item.day_index >= todayIndex && !item.is_rest && item.items?.length
+    ) ||
+    plan.value?.days.find((item) => !item.is_rest && item.items?.length)
+  return next?.focus || next?.title || '一次轻训练'
+})
+
+/** 连续天数：接口只给 completed 布尔值，按完成动作所在的计划日期回溯。 */
+const streakDays = computed(() => {
+  if (!plan.value?.week_start) return 0
+  const trained = new Set()
+  const start = new Date(`${plan.value.week_start}T00:00:00`)
+  if (Number.isNaN(start.getTime())) return 0
+  for (const day of plan.value.days) {
+    if (day.is_rest) continue
+    if (!(day.items || []).some((item) => item.completed)) continue
+    const date = new Date(start)
+    date.setDate(date.getDate() + day.day_index)
+    trained.add(formatDateOnly(date))
+  }
+  let cursor = localDateOnly()
+  if (!trained.has(formatDateOnly(cursor))) {
+    cursor.setDate(cursor.getDate() - 1)
+  }
+  let count = 0
+  while (trained.has(formatDateOnly(cursor))) {
+    count += 1
+    cursor.setDate(cursor.getDate() - 1)
+  }
+  return count
+})
+
+const coachBrief = computed(() => {
+  if (!projects.value.length) return ''
+  const day = todayDay.value
+  if (day && !day.is_rest && (day.items?.length || 0) > 0) {
+    return `今天练${todayPart.value || '训练'}，${day.items.length}个动作，预计${todayMinutes.value}分钟`
+  }
+  const { done, total } = weekStats.value
+  if (total > 0 && done / total >= 0.8) {
+    return `本周已完成 ${done}/${total} 个动作，节奏很好`
+  }
+  if (plan.value && done === 0 && today.getDay() !== 1) {
+    return `本周还没开练，今天从${suggestedPart.value}开始`
+  }
+  if (!plan.value) return '还没有周计划，先定一个 8 周目标'
+  if (day?.is_rest) return '今天是休息日，好好恢复，明天继续'
+  return `本周已完成 ${done}/${total} 个动作，继续保持`
+})
+
+function askCoach(question) {
+  if (!activeProject.value) return
+  router.push({
+    name: 'chat',
+    params: { projectId: activeProject.value.id },
+    query: { q: question }
+  })
+}
 
 const gridItems = computed(() => {
   const items = [
@@ -238,6 +348,80 @@ onMounted(() => {
         </button>
       </section>
 
+      <section v-if="projects.length" class="coach-brief">
+        <span class="brief-tag">教练说</span>
+        <p class="brief-text">{{ coachBrief }}</p>
+        <button class="btn btn-ghost btn-sm brief-btn" type="button" @click="startToday">
+          聊聊
+        </button>
+      </section>
+
+      <section v-if="activeProject && plan" class="today-block">
+        <div class="today-block-head">
+          <div>
+            <p class="eyebrow">TODAY</p>
+            <h2>今日训练</h2>
+          </div>
+          <span class="today-day-label">{{ todayDay?.day_label || '' }}</span>
+        </div>
+
+        <p v-if="!todayDay" class="today-rest">今天没有安排。</p>
+        <p v-else-if="todayDay.is_rest" class="today-rest">
+          今天是休息日，给身体留点恢复时间。
+        </p>
+        <template v-else>
+          <div v-if="todayItems.length" class="today-metrics">
+            <div class="today-metric">
+              <strong>{{ todayItems.length }}</strong>
+              <span>动作</span>
+            </div>
+            <div class="today-metric">
+              <strong>{{ todayMinutes }}</strong>
+              <span>预计分钟</span>
+            </div>
+          </div>
+        </template>
+      </section>
+
+      <section v-if="activeProject && plan" class="week-card">
+        <div class="week-ring">
+          <svg viewBox="0 0 92 92" aria-hidden="true">
+            <circle class="ring-track" cx="46" cy="46" r="34" />
+            <circle
+              class="ring-value"
+              cx="46"
+              cy="46"
+              r="34"
+              :stroke-dasharray="RING_CIRCUMFERENCE"
+              :stroke-dashoffset="weekRingOffset"
+            />
+          </svg>
+          <span class="ring-label">{{ weekStats.done }}/{{ weekStats.total }}</span>
+        </div>
+        <div class="week-copy">
+          <p class="eyebrow">WEEK</p>
+          <h2>本周进度</h2>
+          <p>{{ weekSummary }}</p>
+        </div>
+      </section>
+
+      <section v-if="activeProject" class="quick-ask">
+        <div class="section-head">
+          <h2>快捷问教练</h2>
+        </div>
+        <div class="quick-bubbles">
+          <button
+            v-for="question in QUICK_QUESTIONS"
+            :key="question"
+            class="quick-bubble"
+            type="button"
+            @click="askCoach(question)"
+          >
+            {{ question }}
+          </button>
+        </div>
+      </section>
+
       <button
         v-if="!loading && !projects.length"
         class="create-hero"
@@ -296,7 +480,7 @@ onMounted(() => {
       <section v-if="latestPosts.length" class="latest">
         <div class="section-head">
           <h2>最新动态</h2>
-          <router-link :to="{ name: 'community' }" class="section-more">去社区</router-link>
+          <router-link :to="{ name: 'community' }" class="section-more">查看全部</router-link>
         </div>
         <div class="latest-list">
           <router-link
@@ -639,6 +823,237 @@ onMounted(() => {
   font-size: 11px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
+}
+
+.coach-brief {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: #ffffff;
+  box-shadow: var(--shadow-card);
+}
+
+.brief-tag {
+  flex-shrink: 0;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--brand-soft);
+  color: var(--brand-deep);
+  font-size: 10.5px;
+  font-weight: 800;
+}
+
+.brief-text {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 12.5px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.brief-btn {
+  flex-shrink: 0;
+}
+
+.today-block {
+  margin-top: 14px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: #ffffff;
+  box-shadow: var(--shadow-card);
+}
+
+.today-block-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.today-block-head .eyebrow {
+  margin-bottom: 4px;
+}
+
+.today-block-head h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.today-day-label {
+  flex-shrink: 0;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.today-focus {
+  margin: 10px 0 0;
+  color: var(--ink-2);
+  font-size: 13.5px;
+  font-weight: 800;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.today-part-label {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--brand-soft);
+  color: var(--brand-deep);
+  font-size: 10px;
+  font-weight: 800;
+  vertical-align: 1px;
+}
+
+.today-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.today-metric {
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid #edf0e9;
+  border-radius: 12px;
+  background: var(--surface-soft);
+  text-align: center;
+}
+
+.today-metric strong {
+  display: block;
+  font-size: 19px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.today-metric span {
+  display: block;
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
+.today-rest {
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.week-card {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+  margin-top: 14px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: #ffffff;
+  box-shadow: var(--shadow-card);
+}
+
+.week-ring {
+  position: relative;
+  flex-shrink: 0;
+  width: 92px;
+  height: 92px;
+}
+
+.week-ring svg {
+  display: block;
+  width: 92px;
+  height: 92px;
+}
+
+.ring-track {
+  fill: none;
+  stroke: var(--lime-soft);
+  stroke-width: 6;
+}
+
+.ring-value {
+  fill: none;
+  stroke: var(--color-primary);
+  stroke-width: 6;
+  stroke-linecap: round;
+  transform: rotate(-90deg);
+  transform-origin: 46px 46px;
+  transition: stroke-dashoffset 0.3s ease;
+}
+
+.ring-label {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--ink-2);
+  font-size: 16px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.week-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.week-copy .eyebrow {
+  margin-bottom: 4px;
+}
+
+.week-copy h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.week-copy p {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.quick-ask {
+  margin-top: 20px;
+}
+
+.quick-bubbles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.quick-bubble {
+  padding: 9px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #ffffff;
+  color: var(--ink-2);
+  font-size: 12.5px;
+  font-weight: 700;
+  box-shadow: var(--shadow-card);
+  cursor: pointer;
+  transition: border-color 0.18s ease, color 0.18s ease;
+}
+
+.quick-bubble:hover {
+  border-color: var(--brand);
+  color: var(--brand);
 }
 
 .create-hero {
