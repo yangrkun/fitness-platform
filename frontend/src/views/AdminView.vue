@@ -11,6 +11,7 @@ import {
   setAdminUserDisabled,
   unpublishAdminPlan
 } from '../api'
+import http from '../api/http'
 import { useToast } from '../composables/useToast'
 import { useAuthStore } from '../stores/auth'
 
@@ -18,10 +19,12 @@ const auth = useAuthStore()
 const toast = useToast()
 
 const menuItems = [
-  { key: 'dashboard', label: '数据看板', desc: '用户、动态、方案与预约的实时概览' },
+  { key: 'dashboard', label: '数据看板', desc: '用户、动态、方案、预约、评论与私信的实时概览' },
   { key: 'users', label: '用户管理', desc: '查看账号信息，禁用或解禁用户' },
   { key: 'posts', label: '动态管理', desc: '全站动态，可删除违规内容' },
-  { key: 'plans', label: '方案管理', desc: '已公开方案，可下架到方案市场之外' }
+  { key: 'plans', label: '方案管理', desc: '已公开方案，可下架' },
+  { key: 'comments', label: '评论管理', desc: '全站评论，可删除违规内容' },
+  { key: 'llm', label: '模型成本', desc: '按场景查看调用次数、token 与耗时' }
 ]
 
 const active = ref('dashboard')
@@ -32,10 +35,14 @@ const statsLoading = ref(false)
 const users = reactive({ items: [], total: 0, page: 1, pageSize: 20, keyword: '' })
 const posts = reactive({ items: [], total: 0, page: 1, pageSize: 10 })
 const plans = reactive({ items: [], total: 0, page: 1, pageSize: 10 })
+const comments = reactive({ items: [], total: 0, page: 1, pageSize: 10 })
+const llm = reactive({ summary: [], logs: [] })
 
 const loadingUsers = ref(false)
 const loadingPosts = ref(false)
 const loadingPlans = ref(false)
+const loadingComments = ref(false)
+const loadingLlm = ref(false)
 
 const confirmOpen = ref(false)
 const confirmBusy = ref(false)
@@ -53,8 +60,10 @@ const statCards = computed(() => {
     { label: '动态总数', value: value('post_count') },
     { label: '方案总数', value: value('plan_count') },
     { label: '预约总数', value: value('booking_count') },
+    { label: '评论总数', value: value('comment_count') },
+    { label: '私信总数', value: value('direct_message_count') },
     { label: '今日新增用户', value: value('today_new_user') },
-    { label: '今日新增动态', value: value('today_new_post') }
+    { label: '今日新增预约', value: value('today_new_booking') }
   ]
 })
 
@@ -63,6 +72,7 @@ const confirmTitle = computed(() => {
   if (!item) return '确认操作'
   if (item.kind === 'user') return item.item.disabled ? '解禁这个用户？' : '禁用这个用户？'
   if (item.kind === 'post') return '删除这条动态？'
+  if (item.kind === 'comment') return '删除这条评论？'
   return '下架这个方案？'
 })
 
@@ -77,14 +87,19 @@ const confirmMessage = computed(() => {
   if (item.kind === 'post') {
     return '删除后，这条动态的点赞和评论会一并清除，且无法恢复。'
   }
-  return '下架后方案市场不再显示，已解锁的用户不受影响。'
+  if (item.kind === 'comment') {
+    return item.item.parent_id
+      ? '删除后无法恢复，这条回复会被移除，其他评论保留。'
+      : '删除后无法恢复，该评论下的回复会降级为普通评论。'
+  }
+  return '下架后方案广场不再显示，已复制过的用户不受影响。'
 })
 
 const confirmText = computed(() => {
   const item = pending.value
   if (!item) return '确认'
   if (item.kind === 'user') return item.item.disabled ? '解禁' : '禁用'
-  if (item.kind === 'post') return '删除'
+  if (item.kind === 'post' || item.kind === 'comment') return '删除'
   return '下架'
 })
 
@@ -156,6 +171,49 @@ async function loadPlans() {
   }
 }
 
+async function fetchAdminComments() {
+  const res = await http.get('/admin/comments', {
+    params: { page: comments.page, page_size: comments.pageSize }
+  })
+  return res.data.data
+}
+
+async function removeAdminComment(commentId) {
+  const res = await http.delete(`/admin/comments/${commentId}`)
+  return res.data.data
+}
+
+async function fetchAdminLlm() {
+  const res = await http.get('/admin/llm')
+  return res.data.data
+}
+
+async function loadComments() {
+  loadingComments.value = true
+  try {
+    const data = await fetchAdminComments()
+    comments.items = data.items
+    comments.total = data.total
+  } catch (error) {
+    handleError(error)
+  } finally {
+    loadingComments.value = false
+  }
+}
+
+async function loadLlm() {
+  loadingLlm.value = true
+  try {
+    const data = await fetchAdminLlm()
+    llm.summary = data.summary
+    llm.logs = data.logs
+  } catch (error) {
+    handleError(error)
+  } finally {
+    loadingLlm.value = false
+  }
+}
+
 function switchTo(key) {
   if (active.value === key) return
   active.value = key
@@ -163,6 +221,8 @@ function switchTo(key) {
   if (key === 'users') loadUsers()
   if (key === 'posts') loadPosts()
   if (key === 'plans') loadPlans()
+  if (key === 'comments') loadComments()
+  if (key === 'llm') loadLlm()
 }
 
 function searchUsers() {
@@ -175,13 +235,21 @@ function pageCount(state) {
 }
 
 function goPage(kind, delta) {
-  const state = kind === 'users' ? users : kind === 'posts' ? posts : plans
+  const state =
+    kind === 'users'
+      ? users
+      : kind === 'posts'
+        ? posts
+        : kind === 'comments'
+          ? comments
+          : plans
   const next = state.page + delta
   if (next < 1 || next > pageCount(state)) return
   state.page = next
   if (kind === 'users') loadUsers()
   if (kind === 'posts') loadPosts()
   if (kind === 'plans') loadPlans()
+  if (kind === 'comments') loadComments()
 }
 
 function askUser(user) {
@@ -197,6 +265,11 @@ function askDeletePost(post) {
 
 function askUnpublish(plan) {
   pending.value = { kind: 'plan', item: plan }
+  confirmOpen.value = true
+}
+
+function askDeleteComment(comment) {
+  pending.value = { kind: 'comment', item: comment }
   confirmOpen.value = true
 }
 
@@ -220,6 +293,10 @@ async function runConfirm() {
       await deleteAdminPost(item.item.id)
       toast.success('已删除')
       await Promise.all([loadPosts(), loadStats()])
+    } else if (item.kind === 'comment') {
+      await removeAdminComment(item.item.id)
+      toast.success('已删除')
+      await Promise.all([loadComments(), loadStats()])
     } else {
       await unpublishAdminPlan(item.item.id)
       toast.success('已下架')
@@ -445,7 +522,7 @@ onMounted(loadStats)
         </div>
       </section>
 
-      <section v-else class="panel">
+      <section v-else-if="active === 'plans'" class="panel">
         <div class="panel-toolbar">
           <span class="panel-count">共 {{ plans.total }} 个已公开方案</span>
         </div>
@@ -506,6 +583,155 @@ onMounted(loadStats)
           >
             下一页
           </button>
+        </div>
+      </section>
+
+      <section v-else-if="active === 'comments'" class="panel">
+        <div class="panel-toolbar">
+          <span class="panel-count">共 {{ comments.total }} 条评论</span>
+        </div>
+
+        <div class="table-wrap">
+          <table class="admin-table">
+            <thead>
+              <tr>
+                <th>内容</th>
+                <th>作者</th>
+                <th>所属动态</th>
+                <th>父评论</th>
+                <th>时间</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-if="loadingComments">
+                <td colspan="6" class="table-empty">加载中…</td>
+              </tr>
+              <tr v-else-if="!comments.items.length">
+                <td colspan="6" class="table-empty">还没有评论</td>
+              </tr>
+              <tr v-for="comment in comments.items" :key="comment.id">
+                <td class="content-cell">{{ comment.content }}</td>
+                <td>{{ comment.nickname }}</td>
+                <td>#{{ comment.post_id }}</td>
+                <td>
+                  {{
+                    comment.parent_id
+                      ? `回复 ${comment.reply_to_nickname || '某条评论'}`
+                      : '—'
+                  }}
+                </td>
+                <td>{{ shortTime(comment.create_time) }}</td>
+                <td>
+                  <button
+                    class="admin-btn small danger"
+                    type="button"
+                    @click="askDeleteComment(comment)"
+                  >
+                    删除
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="pager">
+          <button
+            class="admin-btn small"
+            type="button"
+            :disabled="comments.page <= 1"
+            @click="goPage('comments', -1)"
+          >
+            上一页
+          </button>
+          <span>第 {{ comments.page }} / {{ pageCount(comments) }} 页 · 共 {{ comments.total }} 条</span>
+          <button
+            class="admin-btn small"
+            type="button"
+            :disabled="comments.page >= pageCount(comments)"
+            @click="goPage('comments', 1)"
+          >
+            下一页
+          </button>
+        </div>
+      </section>
+
+      <section v-else class="llm-page">
+        <div class="panel">
+          <div class="panel-toolbar">
+            <span class="panel-count">按场景聚合</span>
+          </div>
+          <div class="table-wrap">
+            <table class="admin-table">
+              <thead>
+                <tr>
+                  <th>场景</th>
+                  <th>调用次数</th>
+                  <th>总 token</th>
+                  <th>平均耗时</th>
+                  <th>失败次数</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-if="loadingLlm">
+                  <td colspan="5" class="table-empty">加载中…</td>
+                </tr>
+                <tr v-else-if="!llm.summary.length">
+                  <td colspan="5" class="table-empty">还没有调用记录</td>
+                </tr>
+                <tr v-for="row in llm.summary" :key="row.scene">
+                  <td>{{ row.scene }}</td>
+                  <td>{{ row.call_count }}</td>
+                  <td>{{ row.total_tokens }}</td>
+                  <td>{{ row.avg_duration_ms }} ms</td>
+                  <td>{{ row.failed_count }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-toolbar">
+            <span class="panel-count">最近 20 条调用明细</span>
+          </div>
+          <div class="table-wrap">
+            <table class="admin-table">
+              <thead>
+                <tr>
+                  <th>时间</th>
+                  <th>场景</th>
+                  <th>模型</th>
+                  <th>prompt</th>
+                  <th>completion</th>
+                  <th>耗时</th>
+                  <th>是否成功</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-if="loadingLlm">
+                  <td colspan="7" class="table-empty">加载中…</td>
+                </tr>
+                <tr v-else-if="!llm.logs.length">
+                  <td colspan="7" class="table-empty">还没有调用记录</td>
+                </tr>
+                <tr v-for="log in llm.logs" :key="log.id">
+                  <td>{{ shortTime(log.create_time) }}</td>
+                  <td>{{ log.scene }}</td>
+                  <td>{{ log.model }}</td>
+                  <td>{{ log.prompt_tokens }}</td>
+                  <td>{{ log.completion_tokens }}</td>
+                  <td>{{ log.duration_ms }} ms</td>
+                  <td>
+                    <span :class="['tag', log.success ? 'admin' : 'disabled']">
+                      {{ log.success ? '成功' : '失败' }}
+                    </span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </div>
       </section>
     </main>
