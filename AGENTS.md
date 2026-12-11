@@ -99,7 +99,7 @@ docs/                答辩稿等，**已加入 .git/info/exclude，不进 git**
 - 私信（P4）：`GET /message/conversations`（一次聚合 SQL 出最后一条 + 未读数）、`GET /message/with/{user_id}?before_id&after_id&limit`（**before_id 翻旧、after_id 拉新**）、`POST /message/send`（body `to_user_id, content`）、`POST /message/read/{user_id}`、`GET /message/unread-count`
 - 场馆（P5）：**前端直连高德 JS API，没有后端接口**。`utils/amap.js` 动态加载脚本（Key 走 `VITE_AMAP_KEY`），`AMap.PlaceSearch.searchNearBy` 搜周边 5 公里，`utils/geo.js` 的 `filterPois` 过滤掉公园内部小点。**高德即使加 `extensions:'all'` 也不返回 `biz_time`，营业时间一律显示「暂无营业时间」，这是接口限制不是 bug**
 - 预约（P6）：`POST /booking`（body `place_id, place_name, place_address, place_lng, place_lat, booking_time`）、`GET /booking/mine?before_id&limit`、`POST /booking/{id}/cancel`。规则：时间早于现在 400「预约时间已过」；同一用户同一场馆同一天已有 pending 返回 409「这天已经约过了」；别人的预约 404「预约不存在」；非 pending 取消 400「只有待使用的预约可以取消」
-- 后台（A 档）：`GET /admin/stats`、`GET /admin/users`、`POST /admin/users/{id}/disable|enable`、`GET /admin/posts`、`DELETE /admin/posts/{id}`、`GET /admin/plans`、`POST /admin/plans/{id}/unpublish`。全部走 `services/admin_guard.py` 的 `get_admin_user`，非管理员 403「无权限访问后台」；禁用后登录 403「账号已被禁用」；不能禁用自己 400。入口 `/admin`（路由 `meta.admin`，**不套 430 画框**，桌面宽版）
+- 后台（A 档）：`GET /admin/stats`、`GET /admin/users`、`POST /admin/users/{id}/disable`（body `{"disabled": true|false}`，一个接口同时管禁用/解禁，没有单独的 `/enable`）、`GET /admin/posts`、`DELETE /admin/posts/{id}`、`GET /admin/plans`、`POST /admin/plans/{id}/unpublish`。全部走 `services/admin_guard.py` 的 `get_admin_user`，非管理员 403「无权限访问后台」；禁用后登录 403「账号已被禁用」；不能禁用自己 400。入口 `/admin`（路由 `meta.admin`，**不套 430 画框**，桌面宽版）
 - 上传：`POST /upload/image`（multipart，字段名 `file`，返回 `/api/uploads/xxx.jpg`）
 - 统计：`GET /llm/stats?days=1..30`、`GET /health`
 
@@ -172,7 +172,7 @@ docs/                答辩稿等，**已加入 .git/info/exclude，不进 git**
 
 **待办**
 - 「我的」页目前还留着带未读角标的「消息」入口，而消息已经是底部 Tab，属于重复入口，下一轮验收时确认删不删
-- 答辩稿 `docs/答辩讲稿-终版.md` 还停在 P1 之前，缺 Tab / 首页 / PWA / 社区 / 方案市场 / 私信 / 场馆 / 预约 / 商城 / 评论区回复 / 后台
+- 答辩稿 `docs/答辩讲稿-终版.md` 还停在 P1 之前，缺 5 Tab / 首页简报与进度环 / 场地 / 预约 / 方案广场 / 私信未读 / 评论区回复 / 后台
 - 后台 B 档（预约列表、私信条数、模型成本页、搜索分页、评论管理）与 C 档（举报表、操作日志页面）尚未开工，A 档已预留 `admin_log` 与分页参数
 - 预约时间只拦「早于现在」，没有上限（比如不许约 90 天以后）
 
@@ -195,7 +195,7 @@ docs/                答辩稿等，**已加入 .git/info/exclude，不进 git**
 
 - 演示数据一律进 `sql/seed_demo.sql`，**不许手动点出来**，否则 `down -v` 就没了。改完 seed 必须验证**导两遍幂等**（同一份脚本执行两次，各表条数不变），当前 seed 含两条演示预约：`9801` 明天 19:00 待使用、`9802` 三天前已取消
 - 一批功能一个 commit，推上去等 CI 绿再开下一批
-- 后端新增接口要补 pytest（当前 118 条）
+- 后端新增接口要补 pytest（当前 130 条）
 - 响应式优先：主要使用场景是手机，CSS 断点参考 640 / 720 / 900
 - `docs/` 不进 git（答辩材料个人向）
 
