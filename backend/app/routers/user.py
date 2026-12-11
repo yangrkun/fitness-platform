@@ -2,14 +2,15 @@ import re
 import secrets
 from datetime import datetime, timedelta
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
+from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..deps import get_current_user
 from ..errors import AppError
-from ..models import SmsCode, User
+from ..models import SmsCode, User, UserProfile
 from ..response import ok
 from ..schemas import (
     CodeLoginRequest,
@@ -227,6 +228,53 @@ def update_username(
         raise AppError(400, "这个 ID 已经被占用了，换一个试试")
 
     return ok({"username": user.username}, "ID 已更新")
+
+
+@router.get("/search", summary="搜索用户")
+def search_users(
+    keyword: str = Query(default="", max_length=20),
+    limit: int = Query(default=10, ge=1, le=20),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    keyword = keyword.strip()
+    if not keyword:
+        raise AppError(400, "请输入要搜索的用户")
+
+    like = f"%{keyword}%"
+    rows = (
+        db.query(User, UserProfile)
+        .outerjoin(UserProfile, UserProfile.user_id == User.id)
+        .filter(User.id != current_user.id)
+        .filter(or_(User.username.like(like), UserProfile.nickname.like(like)))
+        .all()
+    )
+
+    lower = keyword.lower()
+
+    def rank(row) -> tuple[int, int]:
+        user, profile = row
+        nickname = (profile.nickname if profile else "") or user.username
+        if user.username.lower() == lower:
+            return (0, user.id)
+        if user.username.lower().startswith(lower):
+            return (1, user.id)
+        if nickname.lower().startswith(lower):
+            return (2, user.id)
+        return (3, user.id)
+
+    rows.sort(key=rank)
+    items = [
+        {
+            "id": user.id,
+            "username": user.username,
+            "nickname": (profile.nickname if profile else "") or user.username,
+            "avatar": (profile.avatar if profile else "") or "",
+            "bio": (profile.bio if profile else "") or "",
+        }
+        for user, profile in rows[:limit]
+    ]
+    return ok({"items": items}, "查询成功")
 
 
 @router.get("/{user_id}/profile", summary="他人主页")

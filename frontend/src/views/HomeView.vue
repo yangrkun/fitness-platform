@@ -356,13 +356,20 @@ onMounted(() => {
         </button>
       </section>
 
-      <section v-if="activeProject && plan" class="today-block">
+      <router-link
+        v-if="activeProject && plan"
+        :to="{ name: 'plan', params: { projectId: activeProject.id } }"
+        class="today-block"
+      >
         <div class="today-block-head">
           <div>
             <p class="eyebrow">TODAY</p>
             <h2>今日训练</h2>
           </div>
-          <span class="today-day-label">{{ todayDay?.day_label || '' }}</span>
+          <div class="today-head-right">
+            <span class="today-day-label">{{ todayDay?.day_label || '' }}</span>
+            <span class="today-week-link">本周 →</span>
+          </div>
         </div>
 
         <p v-if="!todayDay" class="today-rest">今天没有安排。</p>
@@ -381,7 +388,7 @@ onMounted(() => {
             </div>
           </div>
         </template>
-      </section>
+      </router-link>
 
       <section v-if="activeProject && plan" class="week-card">
         <div class="week-ring">
@@ -862,12 +869,21 @@ onMounted(() => {
 }
 
 .today-block {
+  display: block;
   margin-top: 14px;
   padding: 16px;
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
   background: #ffffff;
   box-shadow: var(--shadow-card);
+  color: inherit;
+  text-decoration: none;
+  transition: border-color 0.18s ease, transform 0.18s ease;
+}
+
+.today-block:hover {
+  border-color: var(--line-strong);
+  transform: translateY(-1px);
 }
 
 .today-block-head {
@@ -888,10 +904,24 @@ onMounted(() => {
   letter-spacing: -0.02em;
 }
 
+.today-head-right {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 8px;
+}
+
 .today-day-label {
   flex-shrink: 0;
   color: var(--muted);
   font-size: 11.5px;
+}
+
+.today-week-link {
+  flex-shrink: 0;
+  color: var(--brand);
+  font-size: 11px;
+  font-weight: 700;
 }
 
 .today-focus {

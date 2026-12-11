@@ -1,10 +1,11 @@
 <script setup>
-import { onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
 import PageHeader from '../components/PageHeader.vue'
 import UserAvatar from '../components/UserAvatar.vue'
 import { getMessageConversations } from '../api'
+import http from '../api/http'
 import { useToast } from '../composables/useToast'
 import { fxConversationTime } from '../utils/time'
 
@@ -15,7 +16,14 @@ const conversations = ref([])
 const loading = ref(true)
 const loadFailed = ref(false)
 
+const searchKeyword = ref('')
+const searchResults = ref([])
+const searching = ref(false)
+const searchActive = computed(() => searchKeyword.value.trim().length > 0)
+
 let pollTimer = null
+let searchTimer = null
+let searchSeq = 0
 
 async function load({ silent = false } = {}) {
   if (!silent) {
@@ -59,6 +67,36 @@ function handleVisibility() {
   }
 }
 
+function onSearchInput() {
+  clearTimeout(searchTimer)
+  const keyword = searchKeyword.value.trim()
+  if (!keyword) {
+    searchSeq += 1
+    searching.value = false
+    searchResults.value = []
+    return
+  }
+  searchTimer = setTimeout(() => runSearch(keyword), 300)
+}
+
+async function runSearch(keyword) {
+  const seq = ++searchSeq
+  searching.value = true
+  try {
+    const res = await http.get('/user/search', {
+      params: { keyword, limit: 20 }
+    })
+    if (seq !== searchSeq) return
+    searchResults.value = res.data.data.items || []
+  } catch (error) {
+    if (seq === searchSeq) {
+      toast.error(error.message || '搜索失败，请稍后重试')
+    }
+  } finally {
+    if (seq === searchSeq) searching.value = false
+  }
+}
+
 function goBack(fallback) {
   // Vue Router 4 会在 history.state 里记录 back，有值说明有上一页
   if (window.history.state && window.history.state.back) {
@@ -77,6 +115,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   stopPolling()
+  clearTimeout(searchTimer)
   document.removeEventListener('visibilitychange', handleVisibility)
 })
 </script>
@@ -86,6 +125,41 @@ onUnmounted(() => {
     <PageHeader title="消息" eyebrow="MESSAGES" />
 
     <main class="container messages-main">
+      <div class="search-wrap">
+        <input
+          v-model="searchKeyword"
+          class="search-input"
+          type="search"
+          maxlength="20"
+          placeholder="搜索昵称或 ID"
+          @input="onSearchInput"
+        />
+      </div>
+
+      <div v-if="searchActive" class="search-results">
+        <p v-if="searching" class="search-status">搜索中…</p>
+        <p v-else-if="!searchResults.length" class="search-status">没有找到这个用户</p>
+        <div v-else class="search-list">
+          <router-link
+            v-for="user in searchResults"
+            :key="user.id"
+            :to="{ name: 'message', params: { userId: user.id } }"
+            class="search-item"
+          >
+            <UserAvatar :name="user.nickname" :src="user.avatar" :size="44" />
+            <div class="search-body">
+              <div class="search-line">
+                <strong>{{ user.nickname }}</strong>
+                <span>@{{ user.username }}</span>
+              </div>
+              <p>{{ user.bio || '这个人很神秘，还没有简介' }}</p>
+            </div>
+            <span class="search-action">发消息</span>
+          </router-link>
+        </div>
+      </div>
+
+      <template v-else>
       <div v-if="loading" class="skeleton-list">
         <div v-for="index in 3" :key="index" class="skeleton conversation-skeleton" />
       </div>
@@ -126,6 +200,7 @@ onUnmounted(() => {
         <p>检查一下网络，然后再试一次</p>
         <button class="btn btn-ghost btn-sm" type="button" @click="load()">重新加载</button>
       </section>
+      </template>
     </main>
   </div>
 </template>
@@ -159,6 +234,94 @@ onUnmounted(() => {
 
 .messages-main {
   width: min(640px, calc(100% - 32px));
+}
+
+.search-wrap {
+  margin-bottom: 14px;
+}
+
+.search-input {
+  width: 100%;
+  padding: 11px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #ffffff;
+  color: var(--color-text);
+  font-size: 13.5px;
+  outline: none;
+  box-shadow: var(--shadow-card);
+}
+
+.search-input:focus {
+  border-color: var(--brand);
+}
+
+.search-status {
+  padding: 30px 0;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+.search-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.search-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: #ffffff;
+  box-shadow: var(--shadow-card);
+  color: inherit;
+  text-decoration: none;
+}
+
+.search-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.search-line {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.search-line strong {
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 800;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-line span {
+  flex-shrink: 0;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.search-body p {
+  margin: 4px 0 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-action {
+  flex-shrink: 0;
+  color: var(--brand);
+  font-size: 12px;
+  font-weight: 800;
 }
 
 .skeleton-list {
