@@ -6,13 +6,13 @@ import ConfirmDialog from '../components/ConfirmDialog.vue'
 import UserAvatar from '../components/UserAvatar.vue'
 import { getMyPlans, getPlanMarket, publishPlan } from '../api'
 import { useToast } from '../composables/useToast'
-import { fxPrice, fxWeekRange } from '../utils/fx'
+import { fxWeekRange } from '../utils/fx'
 
 const route = useRoute()
 const router = useRouter()
 const toast = useToast()
 
-// 商城 Tab 带 ?tab=market 进来落在方案市场；其余情况默认我的方案
+// 方案 Tab 带 ?tab=market 进来落在方案广场；其余情况默认我的方案
 const activeTab = ref(route.query.tab === 'market' ? 'market' : 'my')
 
 watch(
@@ -24,7 +24,7 @@ watch(
 
 function selectTab(tab) {
   activeTab.value = tab
-  // 分栏切换同步到 URL，避免「商城」Tab 指向同地址时点不动
+  // 分栏切换同步到 URL，避免「方案」Tab 指向同地址时点不动
   if (route.query.tab !== tab) {
     router.replace({ query: { ...route.query, tab } })
   }
@@ -42,7 +42,7 @@ const publishOpen = ref(false)
 const publishTarget = ref(null)
 const publishError = ref('')
 const publishing = ref(false)
-const form = reactive({ title: '', summary: '', price: 0 })
+const form = reactive({ title: '', summary: '' })
 
 const confirmOpen = ref(false)
 const confirmTarget = ref(null)
@@ -71,7 +71,7 @@ async function loadMarket({ beforeId = null } = {}) {
     market.value = beforeId ? [...market.value, ...data.items] : data.items
     marketHasMore.value = data.has_more
   } catch (error) {
-    toast.error(error.message || '方案市场加载失败')
+    toast.error(error.message || '方案广场加载失败')
   } finally {
     marketLoading.value = false
     marketLoadingMore.value = false
@@ -109,7 +109,6 @@ function openPublish(plan) {
   const fallback = `${plan.project_name} ${fxWeekRange(plan.week_start)}`
   form.title = plan.title && plan.title !== '未命名方案' ? plan.title : fallback
   form.summary = ''
-  form.price = Number(plan.price) || 0
   publishError.value = ''
   publishOpen.value = true
 }
@@ -124,13 +123,6 @@ function validatePublish() {
   if (!form.title.trim()) return '请填写方案标题'
   if (form.title.trim().length > 60) return '方案标题不能超过 60 个字'
   if (form.summary.trim().length > 200) return '方案简介不能超过 200 字'
-  const price = Number(form.price)
-  if (!Number.isFinite(price) || price < 0 || price > 9999) {
-    return '价格需在 0-9999 之间'
-  }
-  if (Math.abs(price * 100 - Math.round(price * 100)) > 1e-9) {
-    return '价格最多两位小数'
-  }
   return ''
 }
 
@@ -148,15 +140,14 @@ async function submitPublish() {
     const card = await publishPlan(publishTarget.value.plan_id, {
       title: form.title.trim(),
       summary: form.summary.trim(),
-      price: Number(form.price),
+      price: 0,
       is_public: true
     })
     publishTarget.value.is_public = true
     publishTarget.value.title = card.title
-    publishTarget.value.price = card.price
     publishTarget.value.exercise_count = card.exercise_count
     publishOpen.value = false
-    toast.success('已发布到方案市场')
+    toast.success('已发布到方案广场')
     loadMarket()
   } catch (error) {
     publishError.value = error.message || '发布失败，请稍后重试'
@@ -199,14 +190,14 @@ async function confirmUnpublish() {
   <div class="coach-page">
     <header class="coach-top">
       <div class="container">
-        <p class="eyebrow">SHOP</p>
-        <h1>商城</h1>
-        <p class="coach-sub">教练方案 · 演示环境不支持真实支付</p>
+        <p class="eyebrow">PLANS</p>
+        <h1>方案广场</h1>
+        <p class="coach-sub">公开的周计划，一键复制到自己项目</p>
       </div>
     </header>
 
     <main class="container coach-main">
-      <div class="segmented" role="tablist" aria-label="教练内容">
+      <div class="segmented" role="tablist" aria-label="方案内容">
         <button
           type="button"
           :class="['seg', { active: activeTab === 'my' }]"
@@ -219,7 +210,7 @@ async function confirmUnpublish() {
           :class="['seg', { active: activeTab === 'market' }]"
           @click="selectTab('market')"
         >
-          方案市场
+          方案广场
         </button>
       </div>
 
@@ -242,7 +233,7 @@ async function confirmUnpublish() {
                 v-if="plan.is_public"
                 class="btn btn-ghost btn-sm"
                 type="button"
-                title="取消公开，方案市场里将不再显示"
+                title="取消公开，方案广场里将不再显示"
                 @click="askUnpublish(plan)"
               >
                 下架
@@ -284,7 +275,6 @@ async function confirmUnpublish() {
           >
             <div class="market-head">
               <strong>{{ item.title }}</strong>
-              <span class="market-price">{{ fxPrice(item.price) }}</span>
             </div>
             <p class="market-summary">{{ item.summary }}</p>
             <div class="market-author">
@@ -293,7 +283,7 @@ async function confirmUnpublish() {
             </div>
             <div class="market-foot">
               <span>{{ item.exercise_count }} 个动作</span>
-              <span>已解锁 {{ item.copied_count }} 次</span>
+              <span>已复制 {{ item.copied_count }} 次</span>
             </div>
           </button>
 
@@ -354,22 +344,6 @@ async function confirmUnpublish() {
               <small class="field-count">{{ form.summary.length }}/200</small>
             </div>
 
-            <div class="field">
-              <span>价格（元）</span>
-              <div class="price-box">
-                <span>¥</span>
-                <input
-                  v-model.number="form.price"
-                  type="number"
-                  min="0"
-                  max="9999"
-                  step="0.01"
-                  placeholder="0"
-                />
-              </div>
-              <small class="field-count">填 0 表示免费</small>
-            </div>
-
             <p v-if="publishError" class="form-error">{{ publishError }}</p>
             </div>
 
@@ -390,7 +364,7 @@ async function confirmUnpublish() {
       :open="confirmOpen"
       :loading="confirming"
       title="下架这个方案？"
-      message="下架后方案市场里将不再显示，已解锁的用户不受影响，标题和价格会保留。"
+      message="下架后方案广场里将不再显示，已复制过的用户不受影响。"
       confirm-text="确认下架"
       @confirm="confirmUnpublish"
       @cancel="cancelUnpublish"
@@ -553,13 +527,6 @@ async function confirmUnpublish() {
   letter-spacing: -0.02em;
 }
 
-.market-price {
-  flex-shrink: 0;
-  color: var(--brand);
-  font-size: 14px;
-  font-weight: 800;
-}
-
 .market-summary {
   display: -webkit-box;
   margin: 8px 0 12px;
@@ -708,30 +675,6 @@ async function confirmUnpublish() {
   align-self: flex-end;
   color: var(--muted);
   font-size: 11px;
-}
-
-.price-box {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 14px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--surface-soft);
-}
-
-.price-box > span {
-  color: var(--ink-3);
-  font-weight: 800;
-}
-
-.price-box input {
-  flex: 1;
-  padding: 12px 0;
-  border: none;
-  background: transparent;
-  font-size: 14px;
-  outline: none;
 }
 
 @container (max-width: 640px) {

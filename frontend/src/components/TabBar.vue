@@ -8,7 +8,7 @@ const tabs = [
   { key: 'community', label: '社区', to: { name: 'community' } },
   { key: 'messages', label: '消息', to: { name: 'messages' } },
   { key: 'home', label: '首页', to: { name: 'home' }, center: true },
-  { key: 'shop', label: '商城', to: { name: 'coach', query: { tab: 'market' } } },
+  { key: 'shop', label: '方案', to: { name: 'coach', query: { tab: 'market' } } },
   { key: 'profile', label: '我的', to: { name: 'profile' } }
 ]
 

@@ -12,7 +12,6 @@ import {
   listProjects
 } from '../api'
 import { useToast } from '../composables/useToast'
-import { fxPrice } from '../utils/fx'
 
 const route = useRoute()
 const router = useRouter()
@@ -157,7 +156,7 @@ async function confirmCopy() {
   try {
     await copyPlan(detail.value.id, { project_id: selectedProjectId.value })
     const projectName = selectedProject.value?.project_name || '项目'
-    toast.success(`演示环境，未接入支付，已为你复制到「${projectName}」`)
+    toast.success(`已复制到「${projectName}」`)
     pickerOpen.value = false
     router.push({
       name: 'plan',
@@ -198,14 +197,14 @@ onMounted(() => {
       <section class="error-panel">
         <h2>方案打不开</h2>
         <p>{{ loadError }}</p>
-        <button class="btn btn-ghost btn-sm" type="button" @click="goBack">返回教练页</button>
+        <button class="btn btn-ghost btn-sm" type="button" @click="goBack">返回方案广场</button>
       </section>
     </main>
 
     <template v-else-if="detail">
       <main class="container detail-main">
         <section class="detail-hero">
-          <p class="eyebrow">PLAN MARKET</p>
+          <p class="eyebrow">PLAN PLAZA</p>
           <h1>{{ detail.title }}</h1>
           <p v-if="detail.summary" class="detail-summary">{{ detail.summary }}</p>
 
@@ -218,7 +217,6 @@ onMounted(() => {
               />
               <span>{{ detail.author_nickname }}</span>
             </div>
-            <span class="detail-price">{{ fxPrice(detail.price) }}</span>
           </div>
         </section>
 
@@ -264,7 +262,7 @@ onMounted(() => {
             这是你发布的
           </button>
           <button v-else class="btn btn-primary btn-block" type="button" @click="openPicker">
-            解锁并加入我的项目
+            复制到我的项目
           </button>
         </div>
       </div>
@@ -390,13 +388,6 @@ onMounted(() => {
   color: var(--ink-2);
   font-size: 13px;
   font-weight: 700;
-}
-
-.detail-price {
-  color: var(--brand);
-  font-size: 20px;
-  font-weight: 800;
-  letter-spacing: -0.02em;
 }
 
 .day-list {
