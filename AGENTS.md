@@ -101,6 +101,7 @@ docs/                答辩稿等，**已加入 .git/info/exclude，不进 git**
 - 预约（P6）：`POST /booking`（body `place_id, place_name, place_address, place_lng, place_lat, booking_time`）、`GET /booking/mine?before_id&limit`、`POST /booking/{id}/cancel`。规则：时间早于现在 400「预约时间已过」；同一用户同一场馆同一天已有 pending 返回 409「这天已经约过了」；别人的预约 404「预约不存在」；非 pending 取消 400「只有待使用的预约可以取消」
 - 后台（A 档）：`GET /admin/stats`、`GET /admin/users`、`POST /admin/users/{id}/disable`（body `{"disabled": true|false}`，一个接口同时管禁用/解禁，没有单独的 `/enable`）、`GET /admin/posts`、`DELETE /admin/posts/{id}`、`GET /admin/plans`、`POST /admin/plans/{id}/unpublish`。全部走 `services/admin_guard.py` 的 `get_admin_user`，非管理员 403「无权限访问后台」；禁用后登录 403「账号已被禁用」；不能禁用自己 400。入口 `/admin`（路由 `meta.admin`，**不套 430 画框**，桌面宽版）
 - 上传：`POST /upload/image`（multipart，字段名 `file`，返回 `/api/uploads/xxx.jpg`）
+- 后台（B 档）：`GET /admin/bookings`（`page/page_size/status=pending|finished|cancelled`，`finished` 是按 `booking_time < now` 算出来的展示状态，不写库）、`GET /admin/comments`（带 `parent_id` 与 `reply_to_nickname`）、`DELETE /admin/comments/{id}`（硬删单条；删根评论时把楼中楼回复降级为 `parent_id=0` 而不连带删除；`post.comment_count` 减 1 但不低于 0）、`GET /admin/llm`（按 `scene` 聚合次数 / 总 token / 平均耗时 / 失败数 + 最近 20 条明细）。`stats` 额外返回 `direct_message_count`、`comment_count`、`today_new_booking`。**私信只给条数，后台不返回私信正文；模型成本只给 token 与耗时，不做金额换算**
 - 统计：`GET /llm/stats?days=1..30`、`GET /health`
 
 ---

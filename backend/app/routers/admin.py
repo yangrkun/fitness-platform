@@ -3,7 +3,7 @@
 from datetime import date, datetime, time
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import func, or_
+from sqlalchemy import case, func, or_
 from sqlalchemy.orm import Session
 
 from ..database import get_db
@@ -11,8 +11,11 @@ from ..errors import AppError
 from ..models import (
     AdminLog,
     Booking,
+    DirectMessage,
     FitnessProject,
+    LlmCallLog,
     Post,
+    PostComment,
     TrainingPlan,
     User,
     UserProfile,
@@ -48,6 +51,12 @@ def _today_start() -> datetime:
     return datetime.combine(date.today(), time.min)
 
 
+def _booking_status(booking: Booking, now: datetime) -> str:
+    if booking.status == "pending" and booking.booking_time < now:
+        return "finished"
+    return booking.status
+
+
 @router.get("/stats", summary="后台统计")
 def stats(
     admin: User = Depends(get_admin_user),
@@ -64,6 +73,12 @@ def stats(
     today_new_post = (
         db.query(func.count(Post.id)).filter(Post.create_time >= today).scalar() or 0
     )
+    direct_message_count = db.query(func.count(DirectMessage.id)).scalar() or 0
+    comment_count = db.query(func.count(PostComment.id)).scalar() or 0
+    today_new_booking = (
+        db.query(func.count(Booking.id)).filter(Booking.create_time >= today).scalar()
+        or 0
+    )
 
     return ok(
         {
@@ -73,6 +88,190 @@ def stats(
             "booking_count": int(booking_count),
             "today_new_user": int(today_new_user),
             "today_new_post": int(today_new_post),
+            "direct_message_count": int(direct_message_count),
+            "comment_count": int(comment_count),
+            "today_new_booking": int(today_new_booking),
+        },
+        "查询成功",
+    )
+
+
+@router.get("/bookings", summary="全站预约")
+def list_bookings(
+    status: str | None = Query(
+        default=None, pattern="^(pending|finished|cancelled)$"
+    ),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    admin: User = Depends(get_admin_user),
+    db: Session = Depends(get_db),
+):
+    now = datetime.now()
+    query = (
+        db.query(Booking, User, UserProfile)
+        .join(User, User.id == Booking.user_id)
+        .outerjoin(UserProfile, UserProfile.user_id == User.id)
+    )
+    if status == "pending":
+        query = query.filter(
+            Booking.status == "pending", Booking.booking_time >= now
+        )
+    elif status == "finished":
+        query = query.filter(
+            Booking.status == "pending", Booking.booking_time < now
+        )
+    elif status == "cancelled":
+        query = query.filter(Booking.status == "cancelled")
+
+    total = query.count()
+    rows = (
+        query.order_by(Booking.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+        .all()
+    )
+    items = [
+        {
+            "id": booking.id,
+            "user_id": user.id,
+            "nickname": (profile.nickname if profile else "") or user.username,
+            "place_name": booking.place_name,
+            "place_address": booking.place_address,
+            "booking_time": fmt_dt(booking.booking_time),
+            "status": _booking_status(booking, now),
+            "remark": booking.remark or "",
+            "create_time": fmt_dt(booking.create_time),
+        }
+        for booking, user, profile in rows
+    ]
+    return ok(
+        {"items": items, "total": int(total), "page": page, "page_size": page_size},
+        "查询成功",
+    )
+
+
+@router.get("/comments", summary="全站评论")
+def list_comments(
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    admin: User = Depends(get_admin_user),
+    db: Session = Depends(get_db),
+):
+    query = (
+        db.query(PostComment, User, UserProfile)
+        .join(User, User.id == PostComment.user_id)
+        .outerjoin(UserProfile, UserProfile.user_id == User.id)
+    )
+    total = query.count()
+    rows = (
+        query.order_by(PostComment.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+        .all()
+    )
+    items = [
+        {
+            "id": comment.id,
+            "content": comment.content,
+            "author_id": user.id,
+            "username": user.username,
+            "nickname": (profile.nickname if profile else "") or user.username,
+            "post_id": comment.post_id,
+            "parent_id": int(comment.parent_id or 0),
+            "reply_to_nickname": comment.reply_to_nickname or "",
+            "create_time": fmt_dt(comment.create_time),
+        }
+        for comment, user, profile in rows
+    ]
+    return ok(
+        {"items": items, "total": int(total), "page": page, "page_size": page_size},
+        "查询成功",
+    )
+
+
+@router.delete("/comments/{comment_id}", summary="删除评论")
+def delete_comment(
+    comment_id: int,
+    admin: User = Depends(get_admin_user),
+    db: Session = Depends(get_db),
+):
+    comment = db.get(PostComment, comment_id)
+    if comment is None:
+        raise AppError(404, "评论不存在")
+
+    post = db.get(Post, comment.post_id)
+    content = (comment.content or "")[:80]
+    # 删的是根评论时，把楼中楼回复降级成普通评论，不连带删除
+    db.query(PostComment).filter(PostComment.parent_id == comment.id).update(
+        {
+            PostComment.parent_id: 0,
+            PostComment.reply_to_user_id: 0,
+            PostComment.reply_to_nickname: "",
+        },
+        synchronize_session=False,
+    )
+    db.delete(comment)
+    db.flush()
+    if post is not None:
+        post.comment_count = max(0, int(post.comment_count or 0) - 1)
+    _write_log(db, admin.id, "delete_comment", "comment", comment.id, content)
+    db.commit()
+    return ok(None, "已删除")
+
+
+@router.get("/llm", summary="模型调用成本")
+def llm_calls(
+    admin: User = Depends(get_admin_user),
+    db: Session = Depends(get_db),
+):
+    rows = (
+        db.query(
+            LlmCallLog.scene,
+            func.count(LlmCallLog.id),
+            func.coalesce(func.sum(LlmCallLog.total_tokens), 0),
+            func.coalesce(func.avg(LlmCallLog.duration_ms), 0),
+            func.coalesce(
+                func.sum(case((LlmCallLog.success.is_(False), 1), else_=0)), 0
+            ),
+        )
+        .group_by(LlmCallLog.scene)
+        .order_by(LlmCallLog.scene)
+        .all()
+    )
+    summary = [
+        {
+            "scene": scene,
+            "call_count": int(call_count),
+            "total_tokens": int(total_tokens),
+            "avg_duration_ms": int(round(float(avg_duration or 0))),
+            "failed_count": int(failed_count),
+        }
+        for scene, call_count, total_tokens, avg_duration, failed_count in rows
+    ]
+
+    logs = (
+        db.query(LlmCallLog)
+        .order_by(LlmCallLog.id.desc())
+        .limit(20)
+        .all()
+    )
+    return ok(
+        {
+            "summary": summary,
+            "logs": [
+                {
+                    "id": log.id,
+                    "scene": log.scene,
+                    "model": log.model,
+                    "prompt_tokens": int(log.prompt_tokens),
+                    "completion_tokens": int(log.completion_tokens),
+                    "total_tokens": int(log.total_tokens),
+                    "duration_ms": int(log.duration_ms),
+                    "success": bool(log.success),
+                    "create_time": fmt_dt(log.create_time),
+                }
+                for log in logs
+            ],
         },
         "查询成功",
     )
