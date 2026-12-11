@@ -479,9 +479,18 @@ onUnmounted(() => {
 }
 
 .menu-item .muted {
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+/* 版本行这类只读信息保持轻量，不跟着 ID 值变粗 */
+.menu-item.static .muted {
   color: var(--muted);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
+  letter-spacing: 0;
 }
 
 .logout {
@@ -499,9 +508,21 @@ onUnmounted(() => {
 .menu-item[type='button'] {
   width: 100%;
   background: transparent;
+  border: none;
   font-family: inherit;
   text-align: left;
   cursor: pointer;
+}
+
+/* 按钮形态的菜单行：去掉点击后残留的浏览器黑色焦点环，键盘操作仍保留可访问样式 */
+.menu-item[type='button']:focus {
+  outline: none;
+}
+
+.menu-item[type='button']:focus-visible {
+  outline: none;
+  background: rgba(23, 105, 74, 0.05);
+  border-radius: 14px;
 }
 
 .modal-backdrop {
