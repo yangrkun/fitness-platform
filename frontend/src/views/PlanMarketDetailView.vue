@@ -66,7 +66,14 @@ function isOpen(index) {
 }
 
 function goBack() {
-  router.push({ name: 'coach' })
+  // 必须弹出历史，不能 push：push 会在栈里再压一层广场，
+  // 导致「详情 → 广场 → 返回又回到详情」的死循环
+  const back = window.history.state?.back
+  if (typeof back === 'string' && back.startsWith('/coach')) {
+    router.back()
+  } else {
+    router.replace({ name: 'coach', query: { tab: 'market' } })
+  }
 }
 
 /* ---------- 动作说明（与 PlanView 相同的匹配规则） ---------- */

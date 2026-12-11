@@ -15,7 +15,13 @@ const toast = useToast()
 // 方案 Tab 带 ?tab=market 进来落在方案广场；其余情况默认我的方案
 function goBack() {
   // 方案广场不再占底部 Tab，从首页宫格进来要给一条回得去的路
-  if (window.history.state && window.history.state.back) {
+  const back = window.history.state?.back
+  // 历史里若残留方案详情，别再回去，否则又转一圈
+  if (typeof back === 'string' && back.startsWith('/coach/')) {
+    router.replace({ name: 'home' })
+    return
+  }
+  if (back) {
     router.back()
   } else {
     router.replace({ name: 'home' })
